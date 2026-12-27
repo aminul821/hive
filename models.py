@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import (
-    Column, String, Integer, Float, DateTime, Text, JSON, ForeignKey, Index,
+    Column, String, Integer, Float, DateTime, Text, JSON, ForeignKey, Index, Uuid,
 )
 from sqlalchemy.orm import relationship
 
@@ -295,7 +295,7 @@ class UserProfile(db.Model):
     """Application role mapped to a Supabase Auth user."""
     __tablename__ = "user_profiles"
 
-    user_id = Column(String(36), primary_key=True)
+    user_id = Column(Uuid(as_uuid=False), primary_key=True)
     display_name = Column(String(120), nullable=False, default="")
     role = Column(String(20), nullable=False, default="viewer")
     is_active = Column(db.Boolean, nullable=False, default=True)
