@@ -1,16 +1,14 @@
-"""Rule-based telemetry quality checks, separate from bee-health inference.
-
-The rules identify suspicious measurements and data-collection gaps. They do not
-diagnose colony health, identify the physical cause, or label a hive unhealthy.
-"""
+"""Telemetry quality screening, deliberately separate from colony-health inference."""
 from __future__ import annotations
 
 import pandas as pd
 
 EXPECTED_INTERVAL_MINUTES = 30.0
 LARGE_WEIGHT_CHANGE_KG = 3.0
-ISOLATED_SPIKE_DEVIATION_KG = 3.0
-PERSISTENCE_ROWS = 3
+SPIKE_DEVIATION_KG = 3.0
+SPIKE_BASELINE_TOLERANCE_KG = 1.5
+LEVEL_WINDOW_ROWS = 5
+LEVEL_WINDOW_SPREAD_KG = 2.5
 
 
 def assess_sensor_quality(
@@ -21,14 +19,11 @@ def assess_sensor_quality(
     gap_threshold_minutes: float = EXPECTED_INTERVAL_MINUTES,
     weight_change_threshold_kg: float = LARGE_WEIGHT_CHANGE_KG,
 ) -> pd.DataFrame:
-    """Return a time-ordered copy with telemetry-quality flags and explanations.
+    """Flag gaps, isolated spikes, candidate level shifts, and uncertain steps.
 
-    A gap is flagged when consecutive timestamps are more than 30 minutes apart.
-    A large weight step is called an isolated spike only when the next reading
-    returns close to the prior level. Otherwise it is marked as a possible
-    persistent level shift when at least three subsequent readings remain near
-    the new level. Remaining large steps are marked for review. These are
-    screening heuristics, not validated fault diagnoses.
+    Level shifts require five stable observations on both sides, separated by
+    a meaningful median difference, with no long gaps in either window.
+    All labels are screening hints; they do not identify physical causes.
     """
     missing = [c for c in (time_col, weight_col) if c not in data.columns]
     if missing:
@@ -38,89 +33,86 @@ def assess_sensor_quality(
     out[time_col] = pd.to_datetime(out[time_col], errors="coerce", utc=True)
     out[weight_col] = pd.to_numeric(out[weight_col], errors="coerce")
     out = out.dropna(subset=[time_col]).sort_values(time_col).reset_index(drop=True)
-
-    out["telemetry_gap_minutes"] = out[time_col].diff().dt.total_seconds() / 60.0
+    out["telemetry_gap_minutes"] = out[time_col].diff().dt.total_seconds() / 60
     out["weight_change_kg"] = out[weight_col].diff()
     out["quality_flags"] = ""
     out["quality_note"] = ""
 
-    def add_flag(index: int, flag: str, note: str) -> None:
-        current = out.at[index, "quality_flags"]
-        out.at[index, "quality_flags"] = f"{current};{flag}".strip(";")
-        current_note = out.at[index, "quality_note"]
-        out.at[index, "quality_note"] = f"{current_note} {note}".strip()
-
-    for i in range(1, len(out)):
-        gap = out.at[i, "telemetry_gap_minutes"]
-        if pd.notna(gap) and gap > gap_threshold_minutes:
-            add_flag(
-                i, "telemetry_gap",
-                f"No recorded sample for {gap:.1f} minutes before this reading."
+    def add(i: int, flag: str, note: str) -> None:
+        existing = out.at[i, "quality_flags"]
+        if flag not in existing.split(";"):
+            out.at[i, "quality_flags"] = ";".join(x for x in (existing, flag) if x)
+            out.at[i, "quality_note"] = " ".join(
+                x for x in (out.at[i, "quality_note"], note) if x
             )
 
     weights = out[weight_col]
-    for i in range(1, len(out) - 1):
-        before, current, after = weights.iloc[i - 1], weights.iloc[i], weights.iloc[i + 1]
-        if pd.isna(before) or pd.isna(current) or pd.isna(after):
-            continue
-        prev_gap = out.at[i, "telemetry_gap_minutes"]
-        next_gap = out.at[i + 1, "telemetry_gap_minutes"]
-        if (pd.isna(prev_gap) or pd.isna(next_gap)
-                or prev_gap > gap_threshold_minutes or next_gap > gap_threshold_minutes):
-            continue
+    gaps = out["telemetry_gap_minutes"]
 
-        neighbor_level = (before + after) / 2.0
-        if (abs(current - neighbor_level) >= ISOLATED_SPIKE_DEVIATION_KG
-                and abs(after - before) <= weight_change_threshold_kg):
-            add_flag(
-                i, "possible_transient_weight_spike",
-                "Weight differs sharply from adjacent readings and then returns near the prior level; inspect the load-cell record."
-            )
+    # A gap is a data-availability event, irrespective of weight movement.
+    for i in range(1, len(out)):
+        gap = gaps.iloc[i]
+        if pd.notna(gap) and gap > gap_threshold_minutes:
+            add(i, "telemetry_gap",
+                f"No sample was recorded for {gap:.1f} minutes before this reading.")
 
+    # Detect isolated points using local windows on both sides. Require regular
+    # sampling around the point and agreement between the two baseline medians.
+    for i in range(3, len(out) - 3):
+        left = weights.iloc[i - 3:i]
+        right = weights.iloc[i + 1:i + 4]
+        local_gaps = gaps.iloc[i - 2:i + 4]
+        value = weights.iloc[i]
+        if (left.isna().any() or right.isna().any() or pd.isna(value)
+                or local_gaps.isna().any()
+                or (local_gaps > gap_threshold_minutes).any()):
+            continue
+        left_med, right_med = float(left.median()), float(right.median())
+        baseline = (left_med + right_med) / 2
+        if (abs(left_med - right_med) <= SPIKE_BASELINE_TOLERANCE_KG
+                and abs(float(value) - baseline) >= SPIKE_DEVIATION_KG):
+            add(i, "possible_transient_weight_spike",
+                "This isolated reading differs from stable neighbouring windows; inspect the load-cell record.")
+
+    # Candidate level shift: five stable observations before and after the
+    # boundary, no long gaps, and a median step >= configured threshold.
+    for i in range(LEVEL_WINDOW_ROWS, len(out) - LEVEL_WINDOW_ROWS + 1):
+        before = weights.iloc[i - LEVEL_WINDOW_ROWS:i]
+        after = weights.iloc[i:i + LEVEL_WINDOW_ROWS]
+        window_gaps = gaps.iloc[i - LEVEL_WINDOW_ROWS + 1:i + LEVEL_WINDOW_ROWS]
+        if (before.isna().any() or after.isna().any()
+                or window_gaps.isna().any()
+                or (window_gaps > gap_threshold_minutes).any()):
+            continue
+        if (float(before.max() - before.min()) > LEVEL_WINDOW_SPREAD_KG
+                or float(after.max() - after.min()) > LEVEL_WINDOW_SPREAD_KG):
+            continue
+        delta = float(after.median() - before.median())
+        if abs(delta) >= weight_change_threshold_kg:
+            add(i, "possible_persistent_weight_shift",
+                f"Two stable five-reading windows differ by {delta:+.2f} kg; physical cause is unknown.")
+
+    # Large single-step changes not explained by a gap, spike, or sustained
+    # stable shift remain explicitly uncertain.
     for i in range(1, len(out)):
         change = out.at[i, "weight_change_kg"]
-        gap = out.at[i, "telemetry_gap_minutes"]
-        if pd.isna(change) or abs(change) < weight_change_threshold_kg:
+        if pd.isna(change) or abs(float(change)) < weight_change_threshold_kg:
             continue
-        if pd.isna(gap) or gap > gap_threshold_minutes:
-            add_flag(
-                i, "large_weight_change_after_gap",
-                "Large weight change follows a long sampling gap; cause cannot be inferred from telemetry alone."
-            )
+        flags = out.at[i, "quality_flags"].split(";")
+        gap = gaps.iloc[i]
+        if pd.notna(gap) and gap > gap_threshold_minutes:
+            add(i, "large_weight_change_after_gap",
+                "Large weight change follows a telemetry gap; do not infer its cause.")
+        elif "possible_transient_weight_spike" in flags:
             continue
+        elif "possible_persistent_weight_shift" not in flags:
+            add(i, "large_weight_change_review",
+                "Large weight change is not confidently classified; manual review is needed.")
 
-        # If the previous sample was already identified as an isolated spike,
-        # this step is likely its return toward baseline, not a new level shift.
-        previous_flags = out.at[i - 1, "quality_flags"]
-        if "possible_transient_weight_spike" in previous_flags:
-            add_flag(
-                i, "return_after_transient_spike",
-                "This reading follows an isolated spike and returns toward the surrounding level."
-            )
-            continue
-
-        # A step is only a possible persistent level shift if the next three
-        # observations remain close to the new level and away from the old one.
-        future = weights.iloc[i + 1:i + 1 + PERSISTENCE_ROWS].dropna()
-        if len(future) < PERSISTENCE_ROWS:
-            add_flag(
-                i, "large_weight_change_review",
-                "Large weight change has insufficient subsequent readings to assess persistence."
-            )
-            continue
-        new_level = float(weights.iloc[i])
-        old_level = float(weights.iloc[i - 1])
-        stays_new = (future - new_level).abs().median() <= 1.5
-        stays_away = (future - old_level).abs().median() >= 2.0
-        if stays_new and stays_away:
-            add_flag(
-                i, "possible_persistent_weight_shift",
-                "At least three following readings remain near the new level; this may reflect a real mass change, sensor adjustment, or calibration shift."
-            )
-        elif "possible_transient_weight_spike" not in out.at[i, "quality_flags"]:
-            add_flag(
-                i, "large_weight_change_review",
-                "Large weight change is not clearly transient or persistent; manual review recommended."
-            )
+    # A return immediately after a spike is labelled as recovery, not a new shift.
+    for i in range(1, len(out)):
+        if "possible_transient_weight_spike" in out.at[i - 1, "quality_flags"].split(";"):
+            add(i, "return_after_transient_spike",
+                "This reading follows an isolated spike and moves back toward the local baseline.")
 
     return out
