@@ -1,0 +1,77 @@
+name: Sensor quality full-dataset validation
+
+on:
+  push:
+    branches:
+      - feature/hivetrust-ai-real-data
+    paths:
+      - "sensor_quality.py"
+      - "tests/test_sensor_quality.py"
+      - ".github/workflows/sensor-quality-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip pandas
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -p 'test_sensor_quality.py' -v
+      - name: Download and assess both real hive datasets
+        run: |
+          python - <<'PY'
+          import json
+          import urllib.request
+          from pathlib import Path
+          import pandas as pd
+          from sensor_quality import assess_sensor_quality
+
+          api = "https://zenodo.org/api/records/20399470"
+          req = urllib.request.Request(api, headers={"User-Agent": "HiveTrustAI-validation/1.0"})
+          with urllib.request.urlopen(req, timeout=60) as response:
+              record = json.load(response)
+          remote = {item["key"]: item["links"]["self"] for item in record["files"]}
+          names = ["dadosColmeia1Apis.csv", "dadosColmeia2Apis.csv"]
+          output = Path("validation-output")
+          output.mkdir(exist_ok=True)
+
+          summary = {}
+          for name in names:
+              if name not in remote:
+                  raise RuntimeError(f"Dataset file missing from Zenodo: {name}")
+              req = urllib.request.Request(remote[name], headers={"User-Agent": "HiveTrustAI-validation/1.0"})
+              with urllib.request.urlopen(req, timeout=120) as response:
+                  raw = response.read()
+              source = output / name
+              source.write_bytes(raw)
+              frame = pd.read_csv(source)
+              checked = assess_sensor_quality(frame)
+              checked.to_csv(output / name.replace(".csv", "_quality_checked.csv"), index=False)
+              counts = {}
+              for flags in checked["quality_flags"]:
+                  for flag in filter(None, flags.split(";")):
+                      counts[flag] = counts.get(flag, 0) + 1
+              summary[name] = {
+                  "rows": int(len(checked)),
+                  "flagged_rows": int((checked["quality_flags"] != "").sum()),
+                  "flag_counts": counts,
+                  "median_gap_minutes": float(checked["telemetry_gap_minutes"].median()),
+              }
+              print(f"\\n{name}: {json.dumps(summary[name], indent=2)}")
+
+          (output / "summary.json").write_text(json.dumps(summary, indent=2))
+          PY
+      - name: Upload validation results
+        uses: actions/upload-artifact@v4
+        with:
+          name: sensor-quality-full-dataset-results
+          path: validation-output/
+          retention-days: 14
