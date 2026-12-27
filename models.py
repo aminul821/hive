@@ -289,3 +289,15 @@ class Meta(db.Model):
 
     key = Column(String(40), primary_key=True)
     value = Column(Text)
+
+
+class UserProfile(db.Model):
+    """Application role mapped to a Supabase Auth user."""
+    __tablename__ = "user_profiles"
+
+    user_id = Column(String(36), primary_key=True)
+    display_name = Column(String(120), nullable=False, default="")
+    role = Column(String(20), nullable=False, default="viewer")
+    is_active = Column(db.Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, default=_utcnow, nullable=False)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
