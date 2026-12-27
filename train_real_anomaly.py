@@ -18,7 +18,6 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
-from sklearn.metrics import classification_report  # reserved for future labelled evaluation
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data" / "real_hive"
