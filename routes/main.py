@@ -307,8 +307,17 @@ def api_create_harvest():
     # individual hive readings. Never persist or anchor a client-supplied
     # aggregate that could disagree with those source measurements.
     status, reasons, evidence = integrity.evaluate(payload)
-    if "drop_kg" in evidence:
-        payload["drop"] = evidence["drop_kg"]
+    # Missing drop_kg means the payload failed structural validation.
+    # Do not persist malformed values or index absent keys.
+    if "drop_kg" not in evidence:
+        return jsonify({
+            "error": "invalid_harvest",
+            "status": status,
+            "reasons": reasons,
+            "evidence": evidence,
+        }), 400
+
+    payload["drop"] = evidence["drop_kg"]
 
     tx_hash = None
     blockchain_info = None
@@ -316,9 +325,10 @@ def api_create_harvest():
         try:
             blockchain_info = blockchain.add_record(
                 "HARVEST_VERIFICATION",
-                {"hives": hives, "drop": payload["drop"],
-                 "extracted": payload.get("extracted"),
-                 "recorded": payload.get("recorded"),
+                {"hives": hives, "drop": evidence["drop_kg"],
+                 "extracted": evidence["extracted_kg"],
+                 "recorded": evidence["recorded_kg"],
+                 "moisture": evidence.get("moisture_pct"),
                  "status": status, "time": store.display_now()},
             )
             tx_hash = blockchain_info.get("tx_hash")
