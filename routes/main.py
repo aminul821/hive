@@ -303,10 +303,12 @@ def api_create_harvest():
     if not hives:
         return jsonify({"error": "at least one hive is required"}), 400
 
-    if payload.get("drop") is None:
-        payload["drop"] = integrity.total_drop(hives)
-
+    # The integrity engine recomputes aggregate weight drop from the
+    # individual hive readings. Never persist or anchor a client-supplied
+    # aggregate that could disagree with those source measurements.
     status, reasons, evidence = integrity.evaluate(payload)
+    if "drop_kg" in evidence:
+        payload["drop"] = evidence["drop_kg"]
 
     tx_hash = None
     blockchain_info = None
