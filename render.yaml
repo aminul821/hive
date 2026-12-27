@@ -21,3 +21,5 @@ services:
         generateValue: true    # Render generates and stores it
       - key: DATABASE_URL
         sync: false            # paste the Supabase SESSION POOLER string
+      - key: DEVICE_INGEST_KEY
+        generateValue: true    # required for production sensor ingestion            # paste the Supabase SESSION POOLER string
