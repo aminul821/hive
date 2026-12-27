@@ -212,7 +212,8 @@ def run():
               r.get_json()["status"] == "MISMATCH")
 
         # A client must not be able to declare its own verdict.
-        r = client.post("/api/harvests", json={**fraud, "status": "OK"},\n                        headers={"Authorization": "Bearer smoke-test-token"})
+        r = client.post("/api/harvests", json={**fraud, "status": "OK"},
+                        headers={"Authorization": "Bearer smoke-test-token"})
         check("client cannot forge a clean verdict",
               r.get_json()["status"] == "MISMATCH",
               str(r.get_json().get("status")))
