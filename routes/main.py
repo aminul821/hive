@@ -12,6 +12,7 @@ browser-local harvest history.
 from pathlib import Path
 import io
 import logging
+import math
 import os
 from uuid import uuid4
 
@@ -159,22 +160,34 @@ def api_qr(token):
 @main_bp.post("/api/sensor-data")
 def api_sensor_data():
     expected_key = os.environ.get("DEVICE_INGEST_KEY")
+    if not expected_key and os.environ.get("FLASK_ENV", "production") != "development":
+        logger.error("DEVICE_INGEST_KEY is required outside development")
+        return jsonify({"error": "device_ingest_not_configured"}), 503
     if expected_key and request.headers.get("X-Device-Key") != expected_key:
         return jsonify({"error": "unauthorized"}), 401
 
     payload = request.get_json(silent=True)
-    if not payload or "device_id" not in payload:
+    if not isinstance(payload, dict) or not isinstance(payload.get("device_id"), str) or not payload["device_id"].strip():
         return jsonify({"error": "invalid_json",
                         "detail": "device_id is required"}), 400
 
     try:
-        temperature = float(payload.get("temperature"))
-        humidity = float(payload.get("humidity"))
-        weight = float(payload.get("weight"))
-        activity = float(payload.get("activity"))
-    except (TypeError, ValueError):
-        return jsonify({"error": "temperature, humidity, weight and activity "
-                                 "must all be numbers"}), 400
+        values = {
+            "temperature": float(payload["temperature"]),
+            "humidity": float(payload["humidity"]),
+            "weight": float(payload["weight"]),
+            "activity": float(payload["activity"]),
+        }
+        if not all(math.isfinite(value) for value in values.values()):
+            raise ValueError("values must be finite")
+        if not 0 <= values["humidity"] <= 100:
+            raise ValueError("humidity must be between 0 and 100")
+        if values["weight"] < 0 or values["activity"] < 0:
+            raise ValueError("weight and activity must be non-negative")
+        temperature, humidity = values["temperature"], values["humidity"]
+        weight, activity = values["weight"], values["activity"]
+    except (KeyError, TypeError, ValueError) as exc:
+        return jsonify({"error": "invalid_sensor_values", "detail": str(exc)}), 400
 
     device = store.find_device(payload["device_id"])
     if not device:
@@ -412,13 +425,16 @@ def api_predict():
     if not payload:
         return jsonify({"error": "invalid_json"}), 400
     try:
-        temperature = float(payload.get("temperature"))
-        humidity = float(payload.get("humidity"))
-        weight = float(payload.get("weight"))
-        activity = float(payload.get("activity"))
-    except (TypeError, ValueError):
-        return jsonify({"error": "temperature, humidity, weight and activity "
-                                 "must all be numbers"}), 400
+        temperature = float(payload["temperature"])
+        humidity = float(payload["humidity"])
+        weight = float(payload["weight"])
+        activity = float(payload["activity"])
+        if not all(math.isfinite(v) for v in (temperature, humidity, weight, activity)):
+            raise ValueError("values must be finite")
+        if not 0 <= humidity <= 100 or weight < 0 or activity < 0:
+            raise ValueError("humidity must be 0-100; weight and activity must be non-negative")
+    except (KeyError, TypeError, ValueError) as exc:
+        return jsonify({"error": "invalid_prediction_input", "detail": str(exc)}), 400
 
     try:
         return jsonify(ml_predictor.predict(temperature, humidity,
