@@ -85,7 +85,7 @@ def api_bottle(token):
 
 
 @main_bp.post("/api/bottles")
-def api_create_bottle():
+@require_roles("admin", "beekeeper")\ndef api_create_bottle():
     payload = request.get_json(silent=True) or {}
     if not payload.get("batch"):
         return jsonify({"error": "batch is required"}), 400
@@ -111,7 +111,7 @@ def api_create_bottle():
 # --------------------------------------------------------------------------
 
 @main_bp.post("/api/batches")
-def api_create_batch():
+@require_roles("admin", "beekeeper")\ndef api_create_batch():
     payload = request.get_json(silent=True) or {}
     batch_id = payload.get("id") or ("HC-" + uuid4().hex[:8].upper())
 
@@ -299,7 +299,7 @@ def api_list_harvests():
 
 
 @main_bp.post("/api/harvests")
-def api_create_harvest():
+@require_roles("admin", "beekeeper")\ndef api_create_harvest():
     """
     Record a harvest and run the integrity rules server-side.
 
@@ -392,7 +392,7 @@ def api_integrity_audit():
 
 
 @main_bp.post("/api/harvests/evaluate")
-def api_evaluate_harvest():
+@require_roles("admin", "beekeeper")\ndef api_evaluate_harvest():
     """Dry run: check a harvest without saving it, for live UI feedback."""
     payload = request.get_json(silent=True) or {}
     status, reasons, evidence = integrity.evaluate(payload)
