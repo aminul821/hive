@@ -23,6 +23,7 @@ import blockchain
 import ml_predictor
 import integrity
 import store
+from auth import require_roles
 from models import db
 
 main_bp = Blueprint("main", __name__)
@@ -85,6 +86,7 @@ def api_bottle(token):
 
 
 @main_bp.post("/api/bottles")
+@require_roles("admin", "beekeeper")
 def api_create_bottle():
     payload = request.get_json(silent=True) or {}
     if not payload.get("batch"):
@@ -111,6 +113,7 @@ def api_create_bottle():
 # --------------------------------------------------------------------------
 
 @main_bp.post("/api/batches")
+@require_roles("admin", "beekeeper")
 def api_create_batch():
     payload = request.get_json(silent=True) or {}
     batch_id = payload.get("id") or ("HC-" + uuid4().hex[:8].upper())
@@ -299,6 +302,7 @@ def api_list_harvests():
 
 
 @main_bp.post("/api/harvests")
+@require_roles("admin", "beekeeper")
 def api_create_harvest():
     """
     Record a harvest and run the integrity rules server-side.
