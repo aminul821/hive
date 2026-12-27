@@ -343,3 +343,96 @@ Full notes in [`REFERENCES.md`](REFERENCES.md).
 *HiveTrust tests whether the claim is physically possible.*
 
 </div>
+
+---
+
+## Real-world research dataset integration (in progress)
+
+HiveTrust is being extended beyond synthetic-only model development by evaluating the **MSPB 2.0 D5/D6 research dataset** hosted on Zenodo:
+
+- Dataset record: [MSPB 2.0 — Zenodo record 21499431](https://zenodo.org/records/21499431)
+- The D5/D6 archive checksum was checked against Zenodo's record metadata and matched:
+  `md5:35530e66dcb9e70e426fffc83f2badfa`.
+- The phenotypic workbook contains **59 colony records and 100 columns** in its Performance data sheet.
+- Recorded outcomes and measurements include honey production, hive-weight observations, Varroa mite counts, sticky-board mite drop, brood surface area, hygienic behaviour, bee/brood frame counts, bee-cluster evaluations, Nosema spore counts and propolis production.
+- The archive also contains a large sensor-data pickle (approximately 699 MiB). Its header identifies a protocol-5 pandas DataFrame pickle. It has **not yet been loaded or validated**.
+
+### Current status
+
+| Work item | Status |
+|---|---|
+| Download D5/D6 archive | Complete |
+| Verify archive checksum against Zenodo metadata | Complete |
+| Inspect phenotypic workbook and identify its two-row header | Complete |
+| Inspect sensor pickle structure and columns | In progress |
+| Establish sensor-to-colony / sensor-to-date mapping | Not yet established |
+| Assess missingness, sampling intervals and data quality | Planned |
+| Build leakage-safe training and evaluation datasets | Planned |
+| Train and evaluate models on suitable real labels | Planned |
+| Compare real-data models with the existing synthetic baseline | Planned |
+| Validate performance on independent colonies / apiaries | Planned |
+| Evaluate transfer to Indian beekeeping conditions | Planned |
+
+### Planned machine-learning work
+
+Subject to successful sensor/phenotype linkage and sufficient valid labels, candidate research tasks are:
+
+1. **Honey-yield estimation** — predict a defined future or seasonal yield using only information available before the prediction date.
+2. **Varroa infestation estimation** — estimate later mite counts or risk from earlier sensor and inspection observations.
+3. **Colony-strength forecasting** — estimate later brood/bee-frame or cluster measurements.
+4. **Nosema trend analysis** — investigate whether earlier observations contain useful signal for later spore-count measurements.
+
+These are research directions, not completed model capabilities. A task will only be implemented if the dataset has a defensible target, adequate observations and a valid temporal relationship between inputs and outcomes.
+
+### Data and evaluation safeguards
+
+- Sensor readings are repeated observations from colonies; they must not be treated as independent colonies.
+- Train/test splits will be grouped by colony, and temporal splits will be used where appropriate, to reduce colony and future-information leakage.
+- Features recorded after a target measurement will not be used to predict that target.
+- Missing values, inconsistent identifiers, sensor gaps and irregular sampling will be measured and documented rather than silently filled.
+- The dataset's sensor identifiers must be mapped to the phenotypic workbook's hive / Nectar identifiers before supervised learning.
+- The dataset is not evidence of model performance in Indian apiaries. Geographic, climate, species, management and sensor differences require external validation.
+- The existing synthetic model remains a baseline until real-data training and independent evaluation are completed.
+- Any pickle file will be handled cautiously. Matching a publisher checksum establishes file integrity relative to that archive; it does not make arbitrary pickle deserialization intrinsically safe.
+
+### Product roadmap
+
+The following are planned improvements, not promises of completed functionality:
+
+**Data foundation**
+- Finish parsing and documenting the MSPB sensor dataset.
+- Create reproducible preprocessing and dataset-versioning scripts.
+- Record feature definitions, units, timestamps, identifiers and missing-data rules.
+- Keep research data separate from production beekeeper records.
+
+**AI and analytics**
+- Establish simple statistical baselines before complex models.
+- Train only on defensible, labelled targets.
+- Report sample counts, colony-level splits, metrics, confidence intervals and limitations.
+- Compare model performance against the current synthetic baseline.
+- Add model versioning, reproducible training and monitoring for data drift.
+- Treat model outputs as decision support, not veterinary diagnosis.
+
+**IoT and field validation**
+- Define and test a documented sensor-ingestion format.
+- Validate device identity, timestamp handling, calibration and missing-reading behaviour.
+- Conduct controlled field pilots when hardware and participating apiaries are available.
+- Compare sensor-derived estimates with beekeeper inspections and measured outcomes.
+
+**Security and production readiness**
+- Add authenticated roles and authorization to write endpoints.
+- Protect device credentials and rotate secrets.
+- Add input validation, audit logging, backup and recovery procedures.
+- Review smart-contract deployment, key management and transaction costs before any production-chain use.
+- Conduct security and privacy reviews before onboarding real operators.
+
+**Traceability and integrity**
+- Continue testing harvest-to-hive and batch-to-bottle reconciliation.
+- Document measurement tolerances and handling of sensor faults.
+- Make clear that blockchain anchoring protects record integrity after submission; it does not independently prove the truth of the original measurement.
+
+**Deployment and adoption**
+- Validate the workflow with beekeepers, cooperatives and honey processors.
+- Measure usability, operational cost and willingness to pay before setting commercial pricing.
+- Do not claim commercial validation, production readiness or verified fraud prevention until demonstrated in field pilots.
+
