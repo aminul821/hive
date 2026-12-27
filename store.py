@@ -136,14 +136,36 @@ def record_verification(bottle: Bottle, result: str, session: str,
     at all.
     """
     now = display_now()
+
+    # Increment in the database, not in Python. A read-modify-write such as
+    # bottle.scans += 1 loses increments when two workers scan concurrently.
+    # SQL's atomic expression serializes the updates at the row level.
+    updated = (
+        db.session.query(Bottle)
+        .filter(Bottle.token == bottle.token)
+        .update(
+            {
+                Bottle.scans: db.func.coalesce(Bottle.scans, 0) + 1,
+                Bottle.last_scan: now,
+            },
+            synchronize_session=False,
+        )
+    )
+    if updated != 1:
+        db.session.rollback()
+        raise LookupError("Bottle disappeared while recording verification")
+
     event = VerificationEvent(
         bottle_token=bottle.token, time=now, result=result,
         session=session, note=note, tx_hash=tx_hash,
     )
     db.session.add(event)
-    bottle.scans = (bottle.scans or 0) + 1
-    bottle.last_scan = now
+    # Counter update and event insert commit together or roll back together.
     db.session.commit()
+
+    # The caller may still hold the Bottle instance loaded before the UPDATE.
+    # Expire it so subsequent serialization reads the committed counter.
+    db.session.expire(bottle)
     return event.to_dict()
 
 
