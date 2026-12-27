@@ -18,10 +18,12 @@ from uuid import uuid4
 
 from flask import Blueprint, jsonify, render_template, request, send_file
 import qrcode
+import pandas as pd
 
 import blockchain
 import ml_predictor
 import integrity
+from sensor_quality import assess_sensor_quality
 import store
 from auth import require_roles
 from models import db
@@ -223,6 +225,50 @@ def api_sensor_history(device_id):
     limit = min(int(request.args.get("limit", 50)), 500)
     return jsonify({"device_id": device_id,
                     "readings": store.recent_readings(device_id, limit)})
+
+
+@main_bp.get("/api/sensor-data/<device_id>/quality")
+def api_sensor_quality(device_id):
+    """Screen recent telemetry for data-quality issues, not bee-health events."""
+    if not store.find_device(device_id):
+        return jsonify({"error": "unknown_device"}), 404
+    try:
+        limit = min(max(int(request.args.get("limit", 200)), 10), 500)
+    except (TypeError, ValueError):
+        return jsonify({"error": "invalid_limit"}), 400
+
+    readings = store.recent_readings(device_id, limit)
+    if not readings:
+        return jsonify({"device_id": device_id, "assessed": 0,
+                        "flagged": 0, "flag_counts": {}, "readings": []})
+
+    frame = pd.DataFrame(readings)
+    frame["time"] = pd.to_datetime(frame["time"], errors="coerce", utc=True)
+    checked = assess_sensor_quality(frame)
+    output = []
+    for row in checked.to_dict(orient="records"):
+        flags = [flag for flag in str(row.get("quality_flags", "")).split(";") if flag]
+        output.append({
+            "time": row["time"].isoformat() if pd.notna(row["time"]) else None,
+            "weight": row.get("weight"),
+            "gap_minutes": None if pd.isna(row.get("telemetry_gap_minutes")) else round(float(row["telemetry_gap_minutes"]), 2),
+            "weight_change_kg": None if pd.isna(row.get("weight_change_kg")) else round(float(row["weight_change_kg"]), 2),
+            "flags": flags,
+            "note": row.get("quality_note", ""),
+        })
+    flagged = [row for row in output if row["flags"]]
+    counts = {}
+    for row in flagged:
+        for flag in row["flags"]:
+            counts[flag] = counts.get(flag, 0) + 1
+    return jsonify({
+        "device_id": device_id,
+        "assessed": len(output),
+        "flagged": len(flagged),
+        "flag_counts": counts,
+        "interpretation": "Telemetry screening only; flags do not diagnose bee health or identify physical causes.",
+        "readings": output,
+    })
 
 
 # --------------------------------------------------------------------------
