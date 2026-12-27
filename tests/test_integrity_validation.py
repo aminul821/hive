@@ -74,5 +74,5 @@ class HarvestIntegrityValidationTests(unittest.TestCase):
         self.assertTrue(reasons)
 
 
-if __ALL__ == "__main__":
+if __name__ == "__main__":
     unittest.main()
