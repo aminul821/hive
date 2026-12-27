@@ -97,6 +97,18 @@ def run():
                                   "Repeated credential use")
         check("second scan counted", store.find_bottle(bottle.token).scans == 2)
 
+        # Repeated database-side increments must never lose scan counts.
+        for index in range(20):
+            store.record_verification(
+                bottle, "POSSIBLE_CLONE", f"S-BURST{index:02d}",
+                "Repeated credential use",
+            )
+        refreshed = store.find_bottle(bottle.token)
+        check("burst scans are all counted", refreshed.scans == 22,
+              f"got {refreshed.scans}")
+        check("burst events are all persisted",
+              len(refreshed.to_dict()["verificationEvents"]) == 22)
+
         print("\nPublic snapshot")
         snapshot = store.public_database()
         check("snapshot has the expected top-level keys",
@@ -165,7 +177,7 @@ def run():
         check("bottle count", s["bottles"] == 1)
         check("harvest count", s["harvests"] == 2)
         check("mismatch count", s["harvest_mismatches"] == 1)
-        check("total scans aggregated", s["total_scans"] == 2,
+        check("total scans aggregated", s["total_scans"] == 22,
               f"got {s['total_scans']}")
 
         print("\nAPI routes")
