@@ -19,7 +19,7 @@ class SensorQualityTests(unittest.TestCase):
 
     def test_gap_is_flagged_and_large_change_not_called_health_event(self):
         df = self.frame([50, 50.1, 58, 58.1, 58.0, 58.2])
-        df.loc[2, "time"] = df.loc[1, "time"] + pd.Timedelta(hours=4)
+        df.loc[2:, "time"] = df.loc[2:, "time"] + pd.Timedelta(hours=4)
         result = assess_sensor_quality(df)
         self.assertIn("telemetry_gap", result.loc[2, "quality_flags"])
         self.assertIn("large_weight_change_after_gap", result.loc[2, "quality_flags"])
