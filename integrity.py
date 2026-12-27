@@ -64,97 +64,93 @@ def total_drop(hives) -> float:
 
 
 def evaluate(payload: dict) -> tuple[str, list[str], dict]:
-    """
-    Run every rule.
-
-    Returns (status, reasons, evidence). Never raises -- a rules engine
-    that crashes on a malformed record is a rules engine that gets
-    wrapped in a try/except and ignored.
-    """
+    """Validate and reconcile one harvest event; malformed input fails closed."""
+    import math
     reasons: list[str] = []
-    hives = payload.get("hives") or []
-
-    drop = _num(payload.get("drop")) or total_drop(hives)
-    extracted = _num(payload.get("extracted"))
-    recorded = _num(payload.get("recorded"))
-    moisture = payload.get("moisture")
-
-    evidence = {
-        "drop_kg": round(drop, 3),
-        "extracted_kg": round(extracted, 3),
-        "recorded_kg": round(recorded, 3),
-        "hive_count": len(hives),
-    }
-
-    # -- per-hive sanity ------------------------------------------------
-    for entry in hives:
+    if not isinstance(payload, dict):
+        return MISMATCH, ["harvest payload must be a JSON object"], {}
+    hives = payload.get("hives")
+    if not isinstance(hives, list) or not hives:
+        return MISMATCH, ["at least one valid hive measurement is required"], {}
+    parsed_hives = []
+    seen_hives = set()
+    for index, entry in enumerate(hives):
         if not isinstance(entry, dict):
+            reasons.append(f"hives[{index}] must be an object")
             continue
-        name = entry.get("hive", "?")
-        before, after = _num(entry.get("before")), _num(entry.get("after"))
+        hive_id = entry.get("hive")
+        if not isinstance(hive_id, str) or not hive_id.strip():
+            reasons.append(f"hives[{index}] is missing a valid hive ID")
+            continue
+        hive_id = hive_id.strip()
+        if hive_id in seen_hives:
+            reasons.append(f"duplicate hive measurement: {hive_id}")
+            continue
+        seen_hives.add(hive_id)
+        values = {}
+        for field in ("before", "after"):
+            try:
+                value = float(entry[field])
+                if not math.isfinite(value) or value < 0:
+                    raise ValueError
+                values[field] = value
+            except (KeyError, TypeError, ValueError):
+                reasons.append(f"{hive_id}: {field} must be a finite, non-negative number")
+        if len(values) == 2:
+            parsed_hives.append({"hive": hive_id, **values})
+    measurements = {}
+    for field in ("extracted", "recorded"):
+        try:
+            value = float(payload[field])
+            if not math.isfinite(value) or value < 0:
+                raise ValueError
+            measurements[field] = value
+        except (KeyError, TypeError, ValueError):
+            reasons.append(f"{field} must be a finite, non-negative number")
+    moisture = payload.get("moisture")
+    if moisture is not None:
+        try:
+            moisture = float(moisture)
+            if not math.isfinite(moisture) or not 0 <= moisture <= 100:
+                raise ValueError
+        except (TypeError, ValueError):
+            reasons.append("moisture must be a finite percentage between 0 and 100")
+    if reasons:
+        return MISMATCH, reasons, {"hive_count": len(hives)}
+    # Recompute from individual measurements; never trust a client-supplied aggregate.
+    drop = round(sum(h["before"] - h["after"] for h in parsed_hives), 3)
+    extracted, recorded = measurements["extracted"], measurements["recorded"]
+    evidence = {"drop_kg": drop, "extracted_kg": round(extracted, 3),
+                "recorded_kg": round(recorded, 3), "hive_count": len(parsed_hives)}
+    for entry in parsed_hives:
+        name, before, after = entry["hive"], entry["before"], entry["after"]
         if after > before + 0.01:
-            reasons.append(
-                f"{name}: hive gained weight during extraction "
-                f"({before:.1f} kg to {after:.1f} kg), which is not possible"
-            )
-
+            reasons.append(f"{name}: hive gained weight during extraction ({before:.1f} kg to {after:.1f} kg), which is not physically consistent")
     if drop <= 0 and (extracted > 0 or recorded > 0):
-        reasons.append(
-            "honey was reported but no hive lost any weight"
-        )
-
-    # -- recorded vs extracted -----------------------------------------
-    # The operator's number against what actually came out.
+        reasons.append("honey was reported but no hive lost any weight")
     tolerance = max(ABS_TOLERANCE_KG, extracted * REL_TOLERANCE)
     delta = recorded - extracted
     evidence["recorded_vs_extracted_kg"] = round(delta, 3)
     evidence["tolerance_kg"] = round(tolerance, 3)
-
     if abs(delta) > tolerance:
         if delta > 0:
-            reasons.append(
-                f"{delta:.2f} kg more honey was recorded than extracted "
-                f"-- unaccounted honey entering the batch"
-            )
+            reasons.append(f"{delta:.2f} kg more honey was recorded than extracted -- unaccounted honey entering the batch")
         else:
-            reasons.append(
-                f"{abs(delta):.2f} kg less honey was recorded than extracted "
-                f"-- possible diversion before weighing"
-            )
-
-    # -- extracted vs hive weight drop ----------------------------------
-    # The strongest check available: the comparison number comes from the
-    # hive scale, not from the person filing the record.
+            reasons.append(f"{abs(delta):.2f} kg less honey was recorded than extracted -- possible diversion before weighing")
     if drop > 0:
         surplus = extracted - drop
         evidence["extracted_vs_drop_kg"] = round(surplus, 3)
-
         if surplus > max(ABS_TOLERANCE_KG, drop * REL_TOLERANCE):
-            reasons.append(
-                f"{surplus:.2f} kg more honey was extracted than the hives "
-                f"lost in weight -- honey from an unrecorded source"
-            )
+            reasons.append(f"{surplus:.2f} kg more honey was extracted than the hives lost in weight -- honey from an unrecorded source")
         else:
             shortfall = (drop - extracted) / drop
             if shortfall > MAX_EXTRACTION_SHORTFALL:
-                reasons.append(
-                    f"only {extracted:.2f} kg extracted from a {drop:.2f} kg "
-                    f"weight drop ({shortfall * 100:.0f}% unaccounted)"
-                )
-
-    # -- moisture --------------------------------------------------------
+                reasons.append(f"only {extracted:.2f} kg extracted from a {drop:.2f} kg weight drop ({shortfall * 100:.0f}% unaccounted)")
     if moisture is not None:
-        m = _num(moisture)
-        evidence["moisture_pct"] = m
-        if m > MAX_SAFE_MOISTURE:
-            reasons.append(
-                f"moisture {m:.1f}% is above the {MAX_SAFE_MOISTURE:.0f}% "
-                f"fermentation threshold -- unripe or watered honey"
-            )
-
-    status = MISMATCH if reasons else MATCH
-    return status, reasons, evidence
-
+        evidence["moisture_pct"] = round(moisture, 3)
+        if moisture > MAX_SAFE_MOISTURE:
+            reasons.append(f"moisture {moisture:.1f}% is above the {MAX_SAFE_MOISTURE:.0f}% fermentation threshold -- unripe or watered honey")
+    return (MISMATCH if reasons else MATCH), reasons, evidence
 
 # ==========================================================================
 # Cross-record checks
