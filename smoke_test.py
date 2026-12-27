@@ -29,7 +29,8 @@ os.environ["FLASK_ENV"] = "development"
 os.environ.setdefault("HIVETRUST_SECRET_KEY", "smoke-test-key")
 
 from app import create_app          # noqa: E402
-from models import db               # noqa: E402
+from models import db, UserProfile   # noqa: E402
+import auth                           # noqa: E402
 import store                        # noqa: E402
 import integrity                    # noqa: E402
 
@@ -50,6 +51,14 @@ def run():
     app = create_app()
     with app.app_context():
         db.create_all()
+        # Simulate a verified Supabase identity for the protected write test.
+        smoke_user_id = "11111111-1111-1111-1111-111111111111"
+        db.session.add(UserProfile(
+            user_id=smoke_user_id, display_name="Smoke Test",
+            role="beekeeper", is_active=True,
+        ))
+        db.session.commit()
+        auth._supabase_user = lambda token: {"id": smoke_user_id}
 
         print("\nSchema")
         check("tables created", len(db.metadata.tables) >= 7,
@@ -203,7 +212,7 @@ def run():
               r.get_json()["status"] == "MISMATCH")
 
         # A client must not be able to declare its own verdict.
-        r = client.post("/api/harvests", json={**fraud, "status": "OK"})
+        r = client.post("/api/harvests", json={**fraud, "status": "OK"},\n                        headers={"Authorization": "Bearer smoke-test-token"})
         check("client cannot forge a clean verdict",
               r.get_json()["status"] == "MISMATCH",
               str(r.get_json().get("status")))
