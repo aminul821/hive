@@ -396,7 +396,6 @@ def api_integrity_audit():
 
 
 @main_bp.post("/api/harvests/evaluate")
-@require_roles("admin", "beekeeper")
 def api_evaluate_harvest():
     """Dry run: check a harvest without saving it, for live UI feedback."""
     payload = request.get_json(silent=True) or {}
