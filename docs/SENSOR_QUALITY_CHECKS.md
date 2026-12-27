@@ -69,3 +69,8 @@ available.
 
 Keep these flags separate from Isolation Forest anomaly scores and any future
 expert-labelled health model.
+
+
+## Live API and dashboard
+
+The backend exposes `GET /api/sensor-data/<device_id>/quality?limit=200`. It assesses up to 500 recent stored readings and returns per-reading flags, a distinct flagged-row count, and counts by flag. Unknown devices return 404; invalid limits return 400. The owner dashboard requests this summary for provisioned devices and displays it separately from the health/yield prediction cards.
