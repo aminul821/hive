@@ -89,6 +89,16 @@ def assess_sensor_quality(
             )
             continue
 
+        # If the previous sample was already identified as an isolated spike,
+        # this step is likely its return toward baseline, not a new level shift.
+        previous_flags = out.at[i - 1, "quality_flags"]
+        if "possible_transient_weight_spike" in previous_flags:
+            add_flag(
+                i, "return_after_transient_spike",
+                "This reading follows an isolated spike and returns toward the surrounding level."
+            )
+            continue
+
         # A step is only a possible persistent level shift if the next three
         # observations remain close to the new level and away from the old one.
         future = weights.iloc[i + 1:i + 1 + PERSISTENCE_ROWS].dropna()
