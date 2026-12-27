@@ -23,6 +23,7 @@ import blockchain
 import ml_predictor
 import integrity
 import store
+from auth import require_roles
 from models import db
 
 main_bp = Blueprint("main", __name__)
