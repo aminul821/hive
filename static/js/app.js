@@ -25,15 +25,22 @@ async function bootstrapAuth() {
     if (!cfgRes.ok) throw new Error('Backend auth configuration unavailable.');
     const cfg = await cfgRes.json();
     if (!cfg.url || !cfg.anon_key) throw new Error('Supabase public configuration is missing on Azure.');
-    hiveSupabase = window.supabase.createClient(cfg.url, cfg.anon_key);
+    hiveSupabase = window.supabase.createClient(cfg.url, cfg.anon_key, {auth: {persistSession: false}});
     const {data:{session}} = await hiveSupabase.auth.getSession();
     if (!session) { showLogin(); return; }
     await acceptHiveSession(session);
   } catch (e) { showLogin(e.message || 'Could not connect to authentication service.'); }
 }
-async function acceptHiveSession(session) {
+async function acceptHiveSession(session, expectedRole) {
   hiveAccessToken = session.access_token;
-  const res = await nativeFetch('/api/me', {headers:{Authorization:'Bearer '+hiveAccessToken},cache:'no-store'});
+  const auth = {Authorization:'Bearer '+hiveAccessToken};
+  const me = () => nativeFetch('/api/me', {headers:auth,cache:'no-store'});
+  let res = await me();
+  const wantsOwner = session.user?.user_metadata?.account_type === 'hive_owner';
+  if (wantsOwner && (res.status === 403 || (res.ok && (await res.clone().json()).operator.role === 'viewer'))) {
+    await nativeFetch('/api/register-owner', {method:'POST', headers:auth});
+    res = await me();
+  }
   if (!res.ok) {
     hiveAccessToken = null;
     const msg = res.status === 403 ? 'Login succeeded, but this account has no active HiveTrust user profile. Ask an admin to provision its role.' : 'Could not verify your account with the backend.';
@@ -41,8 +48,18 @@ async function acceptHiveSession(session) {
     return;
   }
   const data = await res.json();
+  if (expectedRole && data.operator.role !== expectedRole) {
+    hiveAccessToken = null;
+    await hiveSupabase.auth.signOut();
+    showLogin({admin: 'This is an admin account. Use the Admin section.',
+               beekeeper: 'This is a hive owner account. Use the Hive Owner section.'}[data.operator.role]
+              || 'This account does not have access to this section.');
+    return;
+  }
   hiveOperator = data.operator;
-  role = data.operator.role === 'viewer' ? 'consumer' : 'owner';
+  role = {admin:'admin', beekeeper:'owner'}[data.operator.role] || 'consumer';
+  page = ROLE_PAGES[role][0];
+  applyRole();
   const gate = document.getElementById('loginGate');
   if (gate) gate.style.display = 'none';
   const identity = document.getElementById('userIdentity');
@@ -58,14 +75,15 @@ async function submitHiveLogin(event) {
   try {
     const {data,error} = await hiveSupabase.auth.signInWithPassword({email,password});
     if (error) throw error;
-    await acceptHiveSession(data.session);
+    await acceptHiveSession(data.session, sectionRole());
   } catch (e) { showLogin(e.message || 'Login failed.'); }
   finally { button.disabled = false; button.textContent = 'Sign in'; }
 }
 async function hiveLogout() {
   if (hiveSupabase) await hiveSupabase.auth.signOut();
-  hiveAccessToken = null; hiveOperator = null;
-  showLogin('You have been signed out.');
+  // Reload so the next person on this browser sees none of this account's data.
+  try { localStorage.removeItem(DB_KEY); localStorage.removeItem('hivetrust_role'); } catch (e) {}
+  location.reload();
 }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -114,6 +132,7 @@ const API = {
 let page = 'dashboard';
 let role = localStorage.getItem('hivetrust_role') || 'owner';
 const ROLE_PAGES = {
+  admin: ['admin', 'dashboard', 'hives', 'batches', 'harvest', 'alerts', 'ledger', 'verify', 'auth', 'iot', 'about'],
   owner: ['dashboard', 'hives', 'batches', 'harvest', 'alerts', 'ledger', 'verify', 'auth', 'iot', 'about'],
   auditor: ['dashboard', 'harvest', 'alerts', 'ledger', 'verify', 'auth', 'iot', 'about'],
   consumer: ['verify', 'auth', 'about'],
@@ -508,7 +527,7 @@ function readNow(id){const d=localDB.devices.find(x=>x.id===id);if(!d)return;d.l
 function addDemoHiveDevice(){const n=localDB.devices.length+1,id=`HT-HIVE-${String(n).padStart(3,"0")}`,hive=`H${String(n).padStart(3,"0")}`,gw=localDB.gateways[0]?.id||"HT-GW-001";localDB.devices.push({id,hive,gateway:gw,status:"ONLINE",lastReading:new Date().toLocaleString(),battery:96});saveDB();addBlock("DEVICE_PROVISIONED",{device_id:id,hive_id:hive,gateway_id:gw});iot()}
 
 /* ---------- Render / nav ---------- */
-function render(){document.querySelectorAll(".nav").forEach(b=>b.classList.toggle("active",b.dataset.page===page));$("#title").textContent={dashboard:"Dashboard",hives:"Smart Hives",batches:"Honey Batches",harvest:"Harvest Integrity",alerts:"Alerts",ledger:"Blockchain & Security",verify:"Consumer Verification",auth:"Bottle Authenticity",iot:"IoT Gateway",about:"Research Concept"}[page];({dashboard,hives,batches,harvest,alerts,ledger,verify,auth,iot,about}[page])()}
+function render(){document.querySelectorAll(".nav").forEach(b=>b.classList.toggle("active",b.dataset.page===page));$("#title").textContent={admin:"Admin Panel",dashboard:"Dashboard",hives:"Smart Hives",batches:"Honey Batches",harvest:"Harvest Integrity",alerts:"Alerts",ledger:"Blockchain & Security",verify:"Consumer Verification",auth:"Bottle Authenticity",iot:"IoT Gateway",about:"Research Concept"}[page];({admin:adminPage,dashboard,hives,batches,harvest,alerts,ledger,verify,auth,iot,about}[page])()}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>{page=b.dataset.page;render()});
 
 function dashboard(){
@@ -693,6 +712,65 @@ function showOfflineBanner(){
   bar.textContent = 'Offline — showing the last cached snapshot. '
     + 'Changes will not be saved until the server is reachable.';
   document.body.appendChild(bar);
+}
+
+let registering = false;
+let loginSection = 'owner';
+const sectionRole = () => loginSection === 'admin' ? 'admin' : 'beekeeper';
+function setSection(section) {
+  loginSection = section;
+  $('#tabAdmin').classList.toggle('secondary', section !== 'admin');
+  $('#tabOwner').classList.toggle('secondary', section !== 'owner');
+  $('#ownerModes').style.display = section === 'owner' ? 'flex' : 'none';
+  $('#loginHeading').textContent = section === 'admin' ? 'Admin sign in' : 'Hive owner sign in';
+  $('#loginForm').reset();
+  authMode(false);
+}
+function authMode(isRegister) {
+  registering = isRegister;
+  $('#nameRow').hidden = !isRegister;
+  $('#loginName').required = isRegister;
+  $('#loginPassword').minLength = isRegister ? 8 : 0;
+  $('#loginButton').textContent = isRegister ? 'Create hive owner account' : 'Sign in';
+  $('#tabIn').classList.toggle('secondary', isRegister);
+  $('#tabUp').classList.toggle('secondary', !isRegister);
+  $('#loginMessage').textContent = '';
+}
+async function submitAuth(event) {
+  if (!registering) return submitHiveLogin(event);
+  event.preventDefault();
+  const button = $('#loginButton');
+  button.disabled = true;
+  try {
+    const {data, error} = await hiveSupabase.auth.signUp({
+      email: $('#loginEmail').value.trim(),
+      password: $('#loginPassword').value,
+      options: {data: {display_name: $('#loginName').value.trim(), account_type: 'hive_owner'}},
+    });
+    if (error) throw error;
+    if (data.session) await acceptHiveSession(data.session, 'beekeeper');
+    else { authMode(false); showLogin('Check your email to confirm the account, then sign in.'); }
+  } catch (e) { showLogin(e.message || 'Registration failed.'); }
+  finally { button.disabled = false; }
+}
+
+async function adminPage() {
+  $('#content').innerHTML = '<div class="card">Loading…</div>';
+  const res = await fetch('/api/admin/overview', {cache: 'no-store'});
+  if (!res.ok) { $('#content').innerHTML = '<div class="card">Could not load the admin panel.</div>'; return; }
+  const {users, gateways} = await res.json();
+  const owners = users.filter(u => u.role === 'beekeeper');
+  $('#content').innerHTML = `<div class="card"><h2>Accounts</h2>${users.map(u => `<p><b>${esc(u.name || u.id)}</b> · ${esc(u.role)} · ${u.active ? 'active' : 'disabled'}
+      ${u.role === 'admin' ? '' : `<button class="btn secondary" data-user="${esc(u.id)}" data-active="${!u.active}">${u.active ? 'Disable' : 'Enable'}</button>`}</p>`).join('')}</div>
+    <div class="card"><h2>Assign gateways to hive owners</h2>${gateways.map(x => `<p>${esc(x.id)} · ${esc(x.apiary)}
+      <select data-gateway="${esc(x.id)}"><option value="">Unassigned</option>${owners.map(o => `<option value="${esc(o.id)}" ${o.id === x.owner_id ? 'selected' : ''}>${esc(o.name || o.id)}</option>`).join('')}</select></p>`).join('') || '<p>No gateways yet.</p>'}</div>`;
+  const send = async (url, body) => {
+    const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    if (!r.ok) alert('Could not save the change.');
+    adminPage();
+  };
+  document.querySelectorAll('[data-user]').forEach(b => b.onclick = () => send('/api/admin/users/' + encodeURIComponent(b.dataset.user), {active: b.dataset.active === 'true'}));
+  document.querySelectorAll('[data-gateway]').forEach(s => s.onchange = () => send('/api/admin/gateways/' + encodeURIComponent(s.dataset.gateway), {owner_id: s.value}));
 }
 
 async function init() {
