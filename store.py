@@ -46,24 +46,30 @@ def display_date() -> str:
 # Whole-database view (what /api/database returns)
 # --------------------------------------------------------------------------
 
-def public_database() -> dict:
-    """
-    The sanitised snapshot the frontend loads at startup.
+def public_database(owner_id: str | None = None, is_admin: bool = False) -> dict:
+    """Return only records owned by the operator; admins can see all records."""
+    if is_admin:
+        batches = Batch.query.order_by(Batch.created_at).all()
+        gateways = Gateway.query.all()
+        harvest_query = HarvestRecord.query
+    else:
+        if not owner_id:
+            raise ValueError("owner_id is required for non-admin database access")
+        batches = Batch.query.filter_by(owner_id=owner_id).order_by(Batch.created_at).all()
+        gateways = Gateway.query.filter_by(owner_id=owner_id).all()
+        harvest_query = HarvestRecord.query.filter_by(owner_id=owner_id)
 
-    Lid codes are never included: Bottle.to_dict() omits them unless
-    explicitly asked. The previous implementation built a full copy then
-    popped the secret out, which is one forgotten pop away from leaking
-    every bottle's credential.
-    """
+    batch_ids = [b.id for b in batches]
+    gateway_ids = [g.id for g in gateways]
+    bottles = Bottle.query.filter(Bottle.batch.in_(batch_ids)).order_by(Bottle.created_at).all() if batch_ids else []
+    devices = Device.query.filter(Device.gateway.in_(gateway_ids)).all() if gateway_ids else []
     return {
         "schema_version": SCHEMA_VERSION,
         "note": NOTE,
-        "batches": [b.to_dict() for b in
-                    Batch.query.order_by(Batch.created_at).all()],
-        "bottles": [b.to_dict() for b in
-                    Bottle.query.order_by(Bottle.created_at).all()],
-        "gateways": [g.to_dict() for g in Gateway.query.all()],
-        "devices": [d.to_dict() for d in Device.query.all()],
+        "batches": [b.to_dict() for b in batches],
+        "bottles": [b.to_dict() for b in bottles],
+        "gateways": [g.to_dict() for g in gateways],
+        "devices": [d.to_dict() for d in devices],
     }
 
 
@@ -93,7 +99,7 @@ def find_device(device_id: str) -> Device | None:
 # Writes
 # --------------------------------------------------------------------------
 
-def create_batch(payload: dict) -> Batch:
+def create_batch(payload: dict, owner_id: str | None = None) -> Batch:
     batch = Batch(
         id=payload.get("id") or ("HC-" + uuid4().hex[:8].upper()),
         hive=payload.get("hive", ""),
@@ -101,6 +107,7 @@ def create_batch(payload: dict) -> Batch:
         qty=payload.get("qty"),
         date=payload.get("date") or display_date(),
         quality=payload.get("quality", "Verified Demo"),
+        owner_id=owner_id,
     )
     db.session.add(batch)
     db.session.commit()
@@ -205,15 +212,16 @@ def recent_readings(device_id: str, limit: int = 50) -> list[dict]:
 # Harvest records — previously localStorage only
 # --------------------------------------------------------------------------
 
-def list_harvests(limit: int = 500) -> list[dict]:
-    rows = (HarvestRecord.query.order_by(HarvestRecord.created_at.desc())
-            .limit(limit).all())
+def list_harvests(limit: int = 500, owner_id: str | None = None, is_admin: bool = False) -> list[dict]:
+    query = HarvestRecord.query if is_admin else HarvestRecord.query.filter_by(owner_id=owner_id)
+    rows = query.order_by(HarvestRecord.created_at.desc()).limit(limit).all()
     return [h.to_dict() for h in reversed(rows)]
 
 
 def create_harvest(payload: dict, status: str, reasons: list[str],
                    block_hash: str | None = None,
-                   tx_hash: str | None = None) -> HarvestRecord:
+                   tx_hash: str | None = None,
+                   owner_id: str | None = None) -> HarvestRecord:
     record = HarvestRecord(
         id=payload.get("id") or ("HI-" + uuid4().hex[:8].upper()),
         time=payload.get("time") or display_now(),
@@ -226,13 +234,14 @@ def create_harvest(payload: dict, status: str, reasons: list[str],
         reasons=reasons,
         block_hash=block_hash,
         tx_hash=tx_hash,
+        owner_id=owner_id,
     )
     db.session.add(record)
     db.session.commit()
     return record
 
 
-def hive_mismatch_counts() -> dict:
+def hive_mismatch_counts(owner_id: str | None = None, is_admin: bool = False) -> dict:
     """
     How many mismatched harvests each hive appears in.
 
@@ -241,7 +250,10 @@ def hive_mismatch_counts() -> dict:
     only what this browser happens to have stored.
     """
     counts: dict[str, int] = {}
-    for record in HarvestRecord.query.filter_by(status="MISMATCH").all():
+    query = HarvestRecord.query.filter_by(status="MISMATCH")
+    if not is_admin:
+        query = query.filter_by(owner_id=owner_id)
+    for record in query.all():
         for entry in (record.hives or []):
             hive = entry.get("hive") if isinstance(entry, dict) else None
             if hive:
@@ -253,15 +265,22 @@ def hive_mismatch_counts() -> dict:
 # Stats
 # --------------------------------------------------------------------------
 
-def stats() -> dict:
-    total_harvests = HarvestRecord.query.count()
-    mismatches = HarvestRecord.query.filter_by(status="MISMATCH").count()
+def stats(owner_id: str | None = None, is_admin: bool = False) -> dict:
+    batch_q = Batch.query if is_admin else Batch.query.filter_by(owner_id=owner_id)
+    gateway_q = Gateway.query if is_admin else Gateway.query.filter_by(owner_id=owner_id)
+    harvest_q = HarvestRecord.query if is_admin else HarvestRecord.query.filter_by(owner_id=owner_id)
+    batch_ids = [row.id for row in batch_q.all()]
+    gateway_ids = [row.id for row in gateway_q.all()]
+    bottle_q = Bottle.query.filter(Bottle.batch.in_(batch_ids)) if batch_ids else Bottle.query.filter(False)
+    device_q = Device.query.filter(Device.gateway.in_(gateway_ids)) if gateway_ids else Device.query.filter(False)
+    total_harvests = harvest_q.count()
+    mismatches = harvest_q.filter_by(status="MISMATCH").count()
     return {
-        "batches": Batch.query.count(),
-        "bottles": Bottle.query.count(),
-        "devices": Device.query.count(),
-        "gateways": Gateway.query.count(),
-        "readings": Reading.query.count(),
+        "batches": batch_q.count(),
+        "bottles": bottle_q.count(),
+        "devices": device_q.count(),
+        "gateways": gateway_q.count(),
+        "readings": Reading.query.filter(Reading.device_id.in_([d.id for d in device_q.all()])).count() if gateway_ids else 0,
         "harvests": total_harvests,
         "harvest_mismatches": mismatches,
         "total_scans": db.session.query(
