@@ -161,7 +161,7 @@ def main() -> int:
 
         # Verify by reading back through the same path the API uses.
         import store
-        snapshot = store.public_database()
+        snapshot = store.public_database(is_admin=True)
         print(f"  verify: {len(snapshot['batches'])} batches, "
               f"{len(snapshot['bottles'])} bottles, "
               f"{len(snapshot['devices'])} devices")
