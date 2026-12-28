@@ -17,7 +17,7 @@ import math
 import os
 from uuid import uuid4
 
-from flask import Blueprint, jsonify, render_template, request, send_file
+from flask import Blueprint, jsonify, render_template, request, send_file, g
 import qrcode
 import pandas as pd
 
@@ -74,14 +74,17 @@ def health():
 
 
 @main_bp.get("/api/database")
+@require_roles("admin", "beekeeper", "viewer")
 def api_database():
-    """Unchanged shape. Lid codes are never included."""
-    return jsonify(store.public_database())
+    operator = g.operator
+    return jsonify(store.public_database(owner_id=operator["id"], is_admin=operator["role"] == "admin"))
 
 
 @main_bp.get("/api/stats")
+@require_roles("admin", "beekeeper", "viewer")
 def api_stats():
-    return jsonify(store.stats())
+    operator = g.operator
+    return jsonify(store.stats(owner_id=operator["id"], is_admin=operator["role"] == "admin"))
 
 
 # --------------------------------------------------------------------------
@@ -103,8 +106,11 @@ def api_create_bottle():
     if not payload.get("batch"):
         return jsonify({"error": "batch is required"}), 400
 
-    if not store.find_batch(payload["batch"]):
+    batch = store.find_batch(payload["batch"])
+    if not batch:
         return jsonify({"error": "unknown_batch"}), 404
+    if g.operator["role"] != "admin" and batch.owner_id != g.operator["id"]:
+        return jsonify({"error": "forbidden"}), 403
 
     try:
         bottle = store.create_bottle(payload)
@@ -133,7 +139,7 @@ def api_create_batch():
         return jsonify({"error": "batch_id_exists"}), 409
 
     try:
-        batch = store.create_batch({**payload, "id": batch_id})
+        batch = store.create_batch({**payload, "id": batch_id}, owner_id=g.operator["id"])
     except Exception:                                    # noqa: BLE001
         db.session.rollback()
         logger.exception("Failed to persist batch %s", batch_id)
@@ -348,11 +354,13 @@ def api_verify():
 # --------------------------------------------------------------------------
 
 @main_bp.get("/api/harvests")
+@require_roles("admin", "beekeeper", "viewer")
 def api_list_harvests():
-    """Every harvest event, shared across devices and operators."""
+    operator = g.operator
+    is_admin = operator["role"] == "admin"
     return jsonify({
-        "harvests": store.list_harvests(),
-        "mismatch_counts": store.hive_mismatch_counts(),
+        "harvests": store.list_harvests(owner_id=operator["id"], is_admin=is_admin),
+        "mismatch_counts": store.hive_mismatch_counts(owner_id=operator["id"], is_admin=is_admin),
     })
 
 
@@ -412,6 +420,7 @@ def api_create_harvest():
             payload, status, reasons,
             block_hash=(blockchain_info or {}).get("data_hash"),
             tx_hash=tx_hash,
+            owner_id=g.operator["id"],
         )
     except Exception:                                    # noqa: BLE001
         db.session.rollback()
