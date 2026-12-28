@@ -10,6 +10,7 @@ browser-local harvest history.
 """
 
 from pathlib import Path
+from datetime import datetime, timezone
 import io
 import logging
 import math
@@ -433,12 +434,21 @@ def api_integrity_audit():
     with each other, and with the number of hives on the ground, is much
     harder to fabricate.
     """
-    harvests = store.list_harvests()
-    batches = store.public_database()["batches"]
-    report = integrity.audit_all(harvests, batches)
-    report["batches_checked"] = len(batches)
-    report["harvests_checked"] = len(harvests)
-    return jsonify(report)
+    try:
+        harvests = store.list_harvests()
+        batches = store.public_database()["batches"]
+        report = integrity.audit_all(harvests, batches)
+        report["batches_checked"] = len(batches)
+        report["harvests_checked"] = len(harvests)
+        report["generated_at"] = datetime.now(timezone.utc).isoformat()
+        return jsonify(report)
+    except Exception:  # noqa: BLE001
+        db.session.rollback()
+        logger.exception("Supply-chain integrity audit failed")
+        return jsonify({
+            "error": "integrity_audit_failed",
+            "detail": "The audit could not be completed. Please retry.",
+        }), 503
 
 
 @main_bp.post("/api/harvests/evaluate")

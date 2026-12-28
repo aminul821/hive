@@ -369,3 +369,190 @@ def audit_all(harvest_records, batches) -> dict:
         "findings": findings,
         "clean": not findings,
     }
+
+
+# ==========================================================================
+# Audit attribution hardening
+# ==========================================================================
+#
+# A harvest record can contain several hives but only one event-level
+# "recorded" weight. That total cannot truthfully be assigned in full to
+# every hive. The original per-hive ledger/capacity checks did exactly
+# that, multiplying output whenever a harvest covered multiple hives.
+#
+# Until per-hive extracted weights are captured, only single-hive harvest
+# records are attributable to an individual hive. Multi-hive records are
+# reported as unallocated rather than silently double-counted.
+
+
+def _valid_hive_ids(record) -> list[str]:
+    if not isinstance(record, dict):
+        return []
+    entries = record.get("hives")
+    if not isinstance(entries, list):
+        return []
+    ids = []
+    for entry in entries:
+        if isinstance(entry, dict):
+            hive_id = entry.get("hive")
+            if isinstance(hive_id, str) and hive_id.strip():
+                ids.append(hive_id.strip())
+    return list(dict.fromkeys(ids))
+
+
+def _attributable_records(hive_id: str, harvest_records):
+    attributable = []
+    ambiguous = 0
+    for record in harvest_records or []:
+        ids = _valid_hive_ids(record)
+        if ids == [hive_id]:
+            attributable.append(record)
+        elif hive_id in ids and len(ids) > 1:
+            ambiguous += 1
+    return attributable, ambiguous
+
+
+def check_hive_ledger(hive_id: str, harvest_records, batches) -> tuple[str, list[str], dict]:
+    records, ambiguous = _attributable_records(hive_id, harvest_records)
+    harvested = sum(_num(record.get("recorded")) for record in records)
+    hive_batches = [
+        batch for batch in (batches or [])
+        if isinstance(batch, dict) and batch.get("hive") == hive_id
+    ]
+    bottled = sum(_num(batch.get("qty")) for batch in hive_batches)
+    evidence = {
+        "hive": hive_id,
+        "attributable_harvested_kg": round(harvested, 3),
+        "bottled_kg": round(bottled, 3),
+        "difference_kg": round(bottled - harvested, 3),
+        "attributable_harvest_count": len(records),
+        "ambiguous_multi_hive_harvests": ambiguous,
+        "batch_count": len(hive_batches),
+    }
+    reasons = []
+    surplus = bottled - harvested
+    if surplus > BATCH_TOLERANCE_KG:
+        pct = (surplus / bottled * 100) if bottled else 0
+        reasons.append(
+            f"{surplus:.2f} kg more honey has been batched from {hive_id} "
+            f"than can be reconciled with its individually attributable "
+            f"harvest records ({bottled:.2f} kg bottled vs "
+            f"{harvested:.2f} kg attributable harvest). "
+            f"{pct:.0f}% lacks a matching attributable harvest record."
+        )
+    return (MISMATCH if reasons else MATCH), reasons, evidence
+
+
+def check_hive_capacity(hive_id: str, harvest_records,
+                        max_per_season: float = MAX_KG_PER_HIVE_PER_SEASON
+                        ) -> tuple[str, list[str], dict]:
+    records, ambiguous = _attributable_records(hive_id, harvest_records)
+    total = sum(_num(record.get("recorded")) for record in records)
+    evidence = {
+        "hive": hive_id,
+        "attributable_season_total_kg": round(total, 3),
+        "attributable_harvest_count": len(records),
+        "ambiguous_multi_hive_harvests": ambiguous,
+        "ceiling_kg": max_per_season,
+        "excess_kg": round(max(0.0, total - max_per_season), 3),
+    }
+    reasons = []
+    if total > max_per_season:
+        reasons.append(
+            f"{hive_id} has {total:.1f} kg across {len(records)} "
+            f"individually attributable harvest(s), above the configured "
+            f"{max_per_season:.0f} kg review threshold. Confirm species, "
+            f"season boundaries and source measurements before drawing "
+            f"a conclusion."
+        )
+    return (MISMATCH if reasons else MATCH), reasons, evidence
+
+
+def check_repeat_offender(hive_id: str, harvest_records,
+                          threshold: int = 2) -> tuple[str, list[str], dict]:
+    relevant = [
+        record for record in (harvest_records or [])
+        if isinstance(record, dict) and hive_id in _valid_hive_ids(record)
+    ]
+    flagged = [record for record in relevant
+               if record.get("status") == MISMATCH]
+    evidence = {
+        "hive": hive_id,
+        "mismatches": len(flagged),
+        "total_harvests": len(relevant),
+        "mismatch_rate": round(len(flagged) / len(relevant) * 100, 1)
+                         if relevant else 0.0,
+    }
+    reasons = []
+    if len(flagged) >= threshold:
+        reasons.append(
+            f"{hive_id} appears in {len(flagged)} mismatched harvests "
+            f"out of {len(relevant)} recorded events. This is a review "
+            f"signal, not proof of fraud; inspect source measurements."
+        )
+    return (MISMATCH if reasons else MATCH), reasons, evidence
+
+
+def audit_all(harvest_records, batches) -> dict:
+    harvest_records = [
+        record for record in (harvest_records or [])
+        if isinstance(record, dict)
+    ]
+    batches = [
+        batch for batch in (batches or [])
+        if isinstance(batch, dict)
+    ]
+    hives = set()
+    for record in harvest_records:
+        hives.update(_valid_hive_ids(record))
+    for batch in batches:
+        hive_id = batch.get("hive")
+        if isinstance(hive_id, str) and hive_id.strip():
+            hives.add(hive_id.strip())
+
+    findings = []
+    for hive_id in sorted(hives):
+        checks = (
+            ("unaccounted_origin",
+             lambda h: check_hive_ledger(h, harvest_records, batches)),
+            ("capacity_exceeded",
+             lambda h: check_hive_capacity(h, harvest_records)),
+            ("repeat_offender",
+             lambda h: check_repeat_offender(h, harvest_records)),
+        )
+        for name, check in checks:
+            try:
+                status, reasons, evidence = check(hive_id)
+            except Exception as exc:  # noqa: BLE001
+                findings.append({
+                    "hive": hive_id, "check": name, "status": MISMATCH,
+                    "reasons": [f"check failed: {type(exc).__name__}"],
+                    "evidence": {},
+                })
+                continue
+            if status == MISMATCH:
+                findings.append({
+                    "hive": hive_id, "check": name, "status": status,
+                    "reasons": reasons, "evidence": evidence,
+                })
+
+    order = {"unaccounted_origin": 0, "capacity_exceeded": 1,
+             "repeat_offender": 2}
+    findings.sort(key=lambda item: (order.get(item["check"], 9),
+                                    item["hive"]))
+    ambiguous_count = sum(
+        len(_valid_hive_ids(record)) > 1 for record in harvest_records
+    )
+    return {
+        "hives_audited": len(hives),
+        "hives_flagged": len({item["hive"] for item in findings}),
+        "harvests_with_multi_hive_attribution_gap": ambiguous_count,
+        "findings": findings,
+        "clean": not findings,
+        "interpretation": (
+            "Arithmetic reconciliation only. A finding is a review signal, "
+            "not proof of adulteration or fraud. Multi-hive harvest totals "
+            "are not assigned to individual hives because per-hive extracted "
+            "weights are not currently stored."
+        ),
+    }
