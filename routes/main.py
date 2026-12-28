@@ -44,6 +44,15 @@ def index():
     return render_template("index.html")
 
 
+@main_bp.get("/api/auth/config")
+def api_auth_config():
+    """Expose only the public Supabase project URL and anon key to the browser."""
+    return jsonify({
+        "url": os.environ.get("SUPABASE_URL", "").rstrip("/"),
+        "anon_key": os.environ.get("SUPABASE_ANON_KEY", ""),
+    })
+
+
 @main_bp.get("/api/me")
 @require_roles("admin", "beekeeper", "viewer")
 def api_current_operator():
