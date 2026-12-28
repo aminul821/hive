@@ -8,6 +8,9 @@ static/js/app.js needs no changes for anything that already worked. The
 only additions are the /api/harvests endpoints, which replace the
 browser-local harvest history.
 """
+from models import db, Device, Gateway, Reading
+import real_anomaly
+
 
 from pathlib import Path
 from datetime import datetime, timezone
@@ -33,6 +36,54 @@ main_bp = Blueprint("main", __name__)
 logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+@main_bp.get("/api/sensor-data/<device_id>/anomaly")
+@require_roles("admin", "beekeeper", "viewer")
+def api_sensor_anomaly(device_id):
+    operator = g.operator
+    is_admin = operator["role"] == "admin"
+
+    query = (
+        db.session.query(Device)
+        .join(Gateway, Device.gateway == Gateway.id)
+        .filter(Device.id == device_id)
+    )
+
+    if not is_admin:
+        query = query.filter(Gateway.owner_id == operator["id"])
+
+    device = query.first()
+
+    if not device:
+        return jsonify({"error": "device_not_found"}), 404
+
+    rows = (
+        Reading.query
+        .filter_by(device_id=device_id)
+        .order_by(Reading.created_at.desc())
+        .limit(1000)
+        .all()
+    )
+
+    readings = [
+        {
+            "created_at": r.created_at,
+            "temperature": r.temperature,
+            "humidity": r.humidity,
+            "weight": r.weight,
+        }
+        for r in rows
+    ]
+
+    if not readings:
+        return jsonify({"error": "no_sensor_readings"}), 404
+
+    try:
+        return jsonify(real_anomaly.predict(readings))
+    except Exception:
+        logger.exception("Real-data anomaly prediction failed")
+        return jsonify({"error": "anomaly_prediction_failed"}), 500
 
 
 # --------------------------------------------------------------------------
@@ -446,6 +497,7 @@ def api_create_harvest():
 
 
 @main_bp.get("/api/integrity/audit")
+@require_roles("admin", "beekeeper", "viewer")
 def api_integrity_audit():
     """
     Supply-chain-wide audit.
@@ -461,8 +513,14 @@ def api_integrity_audit():
     harder to fabricate.
     """
     try:
-        harvests = store.list_harvests()
-        batches = store.public_database()["batches"]
+        operator = g.operator
+        is_admin = operator["role"] == "admin"
+        harvests = store.list_harvests(
+            owner_id=operator["id"], is_admin=is_admin
+        )
+        batches = store.public_database(
+            owner_id=operator["id"], is_admin=is_admin
+        )["batches"]
         report = integrity.audit_all(harvests, batches)
         report["batches_checked"] = len(batches)
         report["harvests_checked"] = len(harvests)

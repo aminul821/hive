@@ -7,7 +7,7 @@ python-dotenv
 pillow
 web3
 qrcode
-scikit-learn
+scikit-learn==1.10.0
 pandas
 joblib
 numpy

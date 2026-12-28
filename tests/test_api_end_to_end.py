@@ -97,7 +97,7 @@ class ApiEndToEndTests(unittest.TestCase):
 
         public_bottle = self.client.get(f"/api/bottles/{token}").get_json()
         self.assertNotIn("code", public_bottle)
-        snapshot = self.client.get("/api/database").get_json()
+        snapshot = self.client.get("/api/database", headers=self.auth()).get_json()
         self.assertNotIn("code", snapshot["bottles"][0])
 
         verify = self.client.post("/api/verify", json={
@@ -120,11 +120,11 @@ class ApiEndToEndTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.get_json()["status"], "MISMATCH")
 
-        listed = self.client.get("/api/harvests").get_json()
+        listed = self.client.get("/api/harvests", headers=self.auth()).get_json()
         self.assertEqual(len(listed["harvests"]), 1)
         self.assertEqual(listed["harvests"][0]["status"], "MISMATCH")
 
-        audit = self.client.get("/api/integrity/audit")
+        audit = self.client.get("/api/integrity/audit", headers=self.auth())
         self.assertEqual(audit.status_code, 200)
         self.assertEqual(audit.get_json()["harvests_checked"], 1)
 

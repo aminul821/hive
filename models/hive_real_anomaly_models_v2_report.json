@@ -1,0 +1,71 @@
+{
+  "dataset_doi": "10.5281/zenodo.20399470",
+  "models": {
+    "hive_specific/dadosColmeia1Apis": {
+      "name": "hive_specific/dadosColmeia1Apis",
+      "training_rows": 2491,
+      "holdout_rows": 623,
+      "holdout_flagged_fraction": 0.8089887640449438,
+      "holdout_score_median": -0.059700780812223964,
+      "features": [
+        "temperature",
+        "humidity",
+        "weight",
+        "ext_temperature",
+        "ext_humidity",
+        "inside_outside_temp_delta",
+        "inside_outside_humidity_delta",
+        "weight_change_per_hour",
+        "temperature_change",
+        "humidity_change",
+        "hour_sin",
+        "hour_cos"
+      ],
+      "label_semantics": "unsupervised_sensor_anomaly_not_disease_diagnosis"
+    },
+    "hive_specific/dadosColmeia2Apis": {
+      "name": "hive_specific/dadosColmeia2Apis",
+      "training_rows": 5645,
+      "holdout_rows": 1412,
+      "holdout_flagged_fraction": 0.07365439093484419,
+      "holdout_score_median": 0.058094643577709104,
+      "features": [
+        "temperature",
+        "humidity",
+        "weight",
+        "ext_temperature",
+        "ext_humidity",
+        "inside_outside_temp_delta",
+        "inside_outside_humidity_delta",
+        "weight_change_per_hour",
+        "temperature_change",
+        "humidity_change",
+        "hour_sin",
+        "hour_cos"
+      ],
+      "label_semantics": "unsupervised_sensor_anomaly_not_disease_diagnosis"
+    },
+    "pooled/both_hives": {
+      "name": "pooled/both_hives",
+      "training_rows": 8136,
+      "holdout_rows": 2035,
+      "holdout_flagged_fraction": 0.19508599508599508,
+      "holdout_score_median": 0.05828805359364503,
+      "features": [
+        "temperature",
+        "humidity",
+        "weight",
+        "ext_temperature",
+        "ext_humidity",
+        "inside_outside_temp_delta",
+        "inside_outside_humidity_delta",
+        "weight_change_per_hour",
+        "temperature_change",
+        "humidity_change",
+        "hour_sin",
+        "hour_cos"
+      ],
+      "label_semantics": "unsupervised_sensor_anomaly_not_disease_diagnosis"
+    }
+  }
+}
