@@ -55,7 +55,7 @@ def run():
         smoke_user_id = "11111111-1111-1111-1111-111111111111"
         db.session.add(UserProfile(
             user_id=smoke_user_id, display_name="Smoke Test",
-            role="beekeeper", is_active=True,
+            role="admin", is_active=True,
         ))
         db.session.commit()
         auth._supabase_user = lambda token: {"id": smoke_user_id}
@@ -119,7 +119,7 @@ def run():
               len(refreshed.to_dict()["verificationEvents"]) == 22)
 
         print("\nPublic snapshot")
-        snapshot = store.public_database()
+        snapshot = store.public_database(is_admin=True)
         check("snapshot has the expected top-level keys",
               set(snapshot) == {"schema_version", "note", "batches",
                                 "bottles", "gateways", "devices"},
@@ -168,7 +168,7 @@ def run():
         check("reasons explain why", len(reasons) >= 2, str(reasons))
         store.create_harvest(fraud, status, reasons)
 
-        harvests = store.list_harvests()
+        harvests = store.list_harvests(is_admin=True)
         check("both harvests persisted", len(harvests) == 2,
               f"got {len(harvests)}")
         check("harvest keys match what app.js expects",
@@ -176,12 +176,12 @@ def run():
                "status", "reasons"} <= set(harvests[0]),
               str(set(harvests[0])))
 
-        counts = store.hive_mismatch_counts()
+        counts = store.hive_mismatch_counts(is_admin=True)
         check("mismatch attributed to the right hive",
               counts.get("H002") == 1 and "H001" not in counts, str(counts))
 
         print("\nStats")
-        s = store.stats()
+        s = store.stats(is_admin=True)
         check("batch count", s["batches"] == 1)
         check("bottle count", s["bottles"] == 1)
         check("harvest count", s["harvests"] == 2)
@@ -197,12 +197,26 @@ def run():
         check("/api/health reports the database up",
               r.get_json().get("database") == "up")
 
-        r = client.get("/api/database")
+        for path in ("/api/database", "/api/harvests",
+                     "/api/sensor-data/DEV-SMOKE",
+                     "/api/sensor-data/DEV-SMOKE/quality"):
+            r = client.get(path)
+            check(f"{path} rejects anonymous access", r.status_code == 401,
+                  f"got {r.status_code}")
+
+        headers = {"Authorization": "Bearer smoke-test-token"}
+        for path in ("/api/sensor-data/DEV-SMOKE",
+                     "/api/sensor-data/DEV-SMOKE/quality"):
+            r = client.get(path, headers=headers)
+            check(f"{path} works when logged in", r.status_code == 200,
+                  f"got {r.status_code}")
+
+        r = client.get("/api/database", headers=headers)
         check("/api/database responds 200", r.status_code == 200)
         check("/api/database hides lid codes",
               all("code" not in b for b in r.get_json()["bottles"]))
 
-        r = client.get("/api/harvests")
+        r = client.get("/api/harvests", headers=headers)
         check("/api/harvests responds 200", r.status_code == 200)
         check("/api/harvests returns both records",
               len(r.get_json()["harvests"]) == 2)
@@ -213,7 +227,7 @@ def run():
 
         # A client must not be able to declare its own verdict.
         r = client.post("/api/harvests", json={**fraud, "status": "OK"},
-                        headers={"Authorization": "Bearer smoke-test-token"})
+                        headers=headers)
         check("client cannot forge a clean verdict",
               r.get_json()["status"] == "MISMATCH",
               str(r.get_json().get("status")))
