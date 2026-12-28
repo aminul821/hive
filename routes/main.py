@@ -44,6 +44,14 @@ def index():
     return render_template("index.html")
 
 
+@main_bp.get("/api/me")
+@require_roles("admin", "beekeeper", "viewer")
+def api_current_operator():
+    """Return the authenticated operator profile; role is resolved server-side."""
+    from flask import g
+    return jsonify({"authenticated": True, "operator": g.operator})
+
+
 @main_bp.get("/api/health")
 def health():
     """Also what the Supabase keepalive workflow pings -- it runs a real
