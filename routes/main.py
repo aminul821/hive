@@ -30,6 +30,7 @@ import integrity
 from sensor_quality import assess_sensor_quality
 import store
 from auth import require_roles
+from rate_limit import allow
 from models import db
 
 main_bp = Blueprint("main", __name__)
@@ -92,6 +93,12 @@ def api_sensor_anomaly(device_id):
 
 @main_bp.get("/")
 def index():
+    # Sent as a plain file so Jinja never parses the page's JavaScript.
+    return send_file(BASE_DIR / "templates" / "home.html")
+
+
+@main_bp.get("/app")
+def operator_app():
     return render_template("index.html")
 
 
@@ -379,6 +386,10 @@ def api_verify():
     bottle = store.find_bottle(token)
     if not bottle:
         return jsonify({"error": "unknown_token"}), 404
+
+    # Checked before any blockchain write, which costs gas on every call.
+    if not (allow(("bottle", token), 5, 600) and allow("all", 60, 60)):
+        return jsonify({"error": "too_many_attempts"}), 429
 
     session_id = "S-" + uuid4().hex[:8].upper()
 
