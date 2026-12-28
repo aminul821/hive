@@ -51,6 +51,7 @@ class Batch(db.Model):
     # Real timestamp for ordering. The display string above is kept
     # verbatim for API compatibility; this is what we actually sort by.
     created_at = Column(DateTime, default=_utcnow, nullable=False)
+    owner_id = Column(Uuid(as_uuid=False), ForeignKey("user_profiles.user_id"), nullable=True, index=True)
 
     def to_dict(self) -> dict:
         return {
@@ -155,6 +156,7 @@ class Gateway(db.Model):
     signal = Column(String(20))
     last_seen = Column("lastSeen", String(40))
     hives = Column(Integer, default=0)
+    owner_id = Column(Uuid(as_uuid=False), ForeignKey("user_profiles.user_id"), nullable=True, index=True)
 
     def to_dict(self) -> dict:
         return {
@@ -263,6 +265,7 @@ class HarvestRecord(db.Model):
     block_hash = Column("blockHash", String(80))
     tx_hash = Column(String(80))                     # Sepolia tx, if written
     created_at = Column(DateTime, default=_utcnow, nullable=False)
+    owner_id = Column(Uuid(as_uuid=False), ForeignKey("user_profiles.user_id"), nullable=True, index=True)
 
     __table_args__ = (Index("ix_harvest_status", "status"),)
 
