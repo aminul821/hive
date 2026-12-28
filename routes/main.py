@@ -31,6 +31,7 @@ from sensor_quality import assess_sensor_quality
 import store
 from auth import require_roles
 from rate_limit import allow
+from public_url import public_base_url
 from models import db
 
 main_bp = Blueprint("main", __name__)
@@ -232,7 +233,9 @@ def api_qr(token):
     if not store.find_bottle(token):
         return jsonify({"error": "not_found"}), 404
 
-    verify_url = f"{request.host_url.rstrip('/')}/?v={token}"
+    base = public_base_url(os.environ.get("PUBLIC_BASE_URL"), request.host_url,
+                           request.headers.get("X-Forwarded-Proto", ""))
+    verify_url = f"{base}/?v={token}"
     img = qrcode.make(verify_url, box_size=8, border=2)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
