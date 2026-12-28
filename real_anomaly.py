@@ -1,19 +1,18 @@
-from pathlib import Path
-from datetime import datetime, timezone
-import joblib
+"""Per-hive baseline anomaly screening.
+
+Compares the latest reading with the same hive's own recent history, so no
+training file or other hive's data is needed. It flags sudden departures only:
+slow drift moves the baseline with it. It is not a disease diagnosis.
+"""
 import numpy as np
 import pandas as pd
 
-MODEL_PATH = Path(__file__).resolve().parent / "models" / "hive_real_anomaly_models_v2.joblib"
-
-_artifact = None
-
-
-def load_model():
-    global _artifact
-    if _artifact is None:
-        _artifact = joblib.load(MODEL_PATH)
-    return _artifact
+WINDOW = "3D"
+MIN_HISTORY = 50
+THRESHOLD = 5.0
+# Smallest spread assumed for each signal, so a very steady hive is not oversensitive.
+FLOORS = {"temperature": 0.5, "humidity": 3.0}
+WEIGHT_STEP_KG = 0.5
 
 
 def predict(readings):
@@ -21,61 +20,48 @@ def predict(readings):
         raise ValueError("No sensor readings available")
 
     df = pd.DataFrame(readings).copy()
-
-    df["created_at"] = pd.to_datetime(
-        df["created_at"], errors="coerce", utc=True
-    )
-
-    for col in ["temperature", "humidity", "weight"]:
+    df["created_at"] = pd.to_datetime(df["created_at"], errors="coerce", utc=True)
+    columns = ["temperature", "humidity", "weight"]
+    for col in columns:
         df[col] = pd.to_numeric(df[col], errors="coerce")
 
     df = (
         df.replace([np.inf, -np.inf], np.nan)
-        .dropna(subset=["created_at", "temperature", "humidity", "weight"])
+        .dropna(subset=["created_at", *columns])
         .sort_values("created_at")
         .drop_duplicates("created_at")
+        .set_index("created_at")
     )
-
     if df.empty:
         raise ValueError("No valid sensor readings")
 
-    dt = df["created_at"].diff().dt.total_seconds() / 3600
-    valid = dt.between(1 / 120, 0.5)
+    latest_time = df.index[-1]
+    latest = df.iloc[-1]
+    history = df.iloc[:-1]
+    history = history[history.index >= latest_time - pd.Timedelta(WINDOW)]
 
-    df["weight_change_per_hour"] = (
-        df["weight"].diff() / dt.where(valid)
-    )
-    df["temperature_change"] = df["temperature"].diff().where(valid)
-    df["humidity_change"] = df["humidity"].diff().where(valid)
-
-    # External sensors are not currently stored.
-    # Leave unavailable measurements missing for pipeline imputation.
-    df["ext_temperature"] = np.nan
-    df["ext_humidity"] = np.nan
-    df["inside_outside_temp_delta"] = np.nan
-    df["inside_outside_humidity_delta"] = np.nan
-
-    hour = (
-        df["created_at"].dt.hour
-        + df["created_at"].dt.minute / 60
-    )
-    df["hour_sin"] = np.sin(2 * np.pi * hour / 24)
-    df["hour_cos"] = np.cos(2 * np.pi * hour / 24)
-
-    artifact = load_model()
-    features = artifact["features"]
-    pipeline = artifact["models"]["pooled"]
-
-    latest = df.iloc[[-1]][features]
-    score = float(pipeline.decision_function(latest)[0])
-    prediction = int(pipeline.predict(latest)[0])
-
-    return {
-        "anomaly": prediction == -1,
-        "decision_score": round(score, 6),
-        "model": "Zenodo V2 IsolationForest - pooled",
-        "dataset_doi": artifact["dataset_doi"],
-        "label_semantics": artifact["label_semantics"],
+    result = {
+        "model": "Per-hive 3-day baseline (experimental)",
+        "label_semantics": "sudden_change_screening_not_disease_diagnosis",
         "readings_used": len(df),
-        "external_weather_available": False,
+        "history_readings": len(history),
     }
+    if len(history) < MIN_HISTORY:
+        return {**result, "status": "learning_baseline", "anomaly": None,
+                "decision_score": None, "signals": []}
+
+    scores = {}
+    for col, floor in FLOORS.items():
+        median = history[col].median()
+        spread = max(1.4826 * (history[col] - median).abs().median(), floor)
+        scores[col] = abs(latest[col] - median) / spread
+
+    # Weight is compared with the last hour only, because it moves with forage.
+    recent = history[history.index >= latest_time - pd.Timedelta("60min")]
+    if not recent.empty:
+        scores["weight"] = abs(latest["weight"] - recent["weight"].median()) / WEIGHT_STEP_KG
+
+    signals = [col for col, score in scores.items() if score > THRESHOLD]
+    return {**result, "status": "ok", "anomaly": bool(signals),
+            "decision_score": round(float(max(scores.values())), 3),
+            "signals": signals}
