@@ -1,4 +1,73 @@
 const $ = (s) => document.querySelector(s);
+
+/* Supabase authentication gate */
+let hiveSupabase = null;
+let hiveAccessToken = null;
+let hiveOperator = null;
+const nativeFetch = window.fetch.bind(window);
+window.fetch = (input, init = {}) => {
+  const url = typeof input === 'string' ? input : input.url;
+  const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+  if (hiveAccessToken && url.startsWith('/') && url.startsWith('/api/') && url !== '/api/auth/config') {
+    headers.set('Authorization', 'Bearer ' + hiveAccessToken);
+  }
+  return nativeFetch(input, {...init, headers});
+};
+function showLogin(message = '') {
+  let gate = document.getElementById('loginGate');
+  if (!gate) return;
+  gate.style.display = 'grid';
+  document.getElementById('loginMessage').textContent = message;
+}
+async function bootstrapAuth() {
+  try {
+    const cfgRes = await nativeFetch('/api/auth/config', {cache:'no-store'});
+    if (!cfgRes.ok) throw new Error('Backend auth configuration unavailable.');
+    const cfg = await cfgRes.json();
+    if (!cfg.url || !cfg.anon_key) throw new Error('Supabase public configuration is missing on Azure.');
+    hiveSupabase = window.supabase.createClient(cfg.url, cfg.anon_key);
+    const {data:{session}} = await hiveSupabase.auth.getSession();
+    if (!session) { showLogin(); return; }
+    await acceptHiveSession(session);
+  } catch (e) { showLogin(e.message || 'Could not connect to authentication service.'); }
+}
+async function acceptHiveSession(session) {
+  hiveAccessToken = session.access_token;
+  const res = await nativeFetch('/api/me', {headers:{Authorization:'Bearer '+hiveAccessToken},cache:'no-store'});
+  if (!res.ok) {
+    hiveAccessToken = null;
+    const msg = res.status === 403 ? 'Login succeeded, but this account has no active HiveTrust user profile. Ask an admin to provision its role.' : 'Could not verify your account with the backend.';
+    showLogin(msg);
+    return;
+  }
+  const data = await res.json();
+  hiveOperator = data.operator;
+  role = data.operator.role === 'viewer' ? 'consumer' : 'owner';
+  const gate = document.getElementById('loginGate');
+  if (gate) gate.style.display = 'none';
+  const identity = document.getElementById('userIdentity');
+  if (identity) identity.textContent = (data.operator.display_name || 'Signed in') + ' · ' + data.operator.role;
+  await init();
+}
+async function submitHiveLogin(event) {
+  event.preventDefault();
+  const email = document.getElementById('loginEmail').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  const button = document.getElementById('loginButton');
+  button.disabled = true; button.textContent = 'Signing in…';
+  try {
+    const {data,error} = await hiveSupabase.auth.signInWithPassword({email,password});
+    if (error) throw error;
+    await acceptHiveSession(data.session);
+  } catch (e) { showLogin(e.message || 'Login failed.'); }
+  finally { button.disabled = false; button.textContent = 'Sign in'; }
+}
+async function hiveLogout() {
+  if (hiveSupabase) await hiveSupabase.auth.signOut();
+  hiveAccessToken = null; hiveOperator = null;
+  showLogin('You have been signed out.');
+}
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
   "&": "&amp;",
   "<": "&lt;",
@@ -666,5 +735,5 @@ async function init() {
   }
 }
 
-// Call the (async) initializer
-init();
+// Authenticate first; protected data is not loaded before a verified session.
+bootstrapAuth();

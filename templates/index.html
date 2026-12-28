@@ -10,12 +10,7 @@
 <div class="app">
 <aside>
 <div class="brand"><span>🐝</span><div><b>HiveTrust</b><small>AI + Provenance</small></div></div>
-<div class="roleBox"><b>View as</b><br>
-<select id="roleSel" class="input" style="width:100%;margin-top:6px" onchange="setRole(this.value)">
-<option value="owner">🐝 Hive Owner</option>
-<option value="auditor">🛡️ Auditor</option>
-<option value="consumer">🛒 Consumer</option>
-</select></div>
+<div class="roleBox"><b id="userIdentity">Not signed in</b><br><button class="btn secondary" style="width:100%;margin-top:8px" onclick="hiveLogout()">Sign out</button></div>
 <nav>
 <button class="nav active" data-page="dashboard">⌂ Dashboard</button>
 <button class="nav" data-page="hives">🐝 Smart Hives</button>
@@ -34,5 +29,13 @@
 <header><div><div class="eyebrow">SMART BEEKEEPING PLATFORM</div><h1 id="title">Dashboard</h1></div><div class="pill">● Live Demo</div></header>
 <section id="content"></section>
 </main></div>
+<div id="loginGate" style="position:fixed;inset:0;z-index:10000;background:rgba(10,20,16,.94);display:none;place-items:center;padding:20px">
+<div style="width:min(420px,100%);background:#fff;color:#17251d;border-radius:18px;padding:28px;box-shadow:0 20px 70px #0008">
+<div style="font-size:34px">🐝</div><h2 style="margin:8px 0">HiveTrust sign in</h2><p style="color:#617067">Sign in with your registered operator account.</p>
+<form onsubmit="submitHiveLogin(event)"><label for="loginEmail">Email</label><input id="loginEmail" type="email" autocomplete="username" required style="display:block;width:100%;box-sizing:border-box;margin:6px 0 14px;padding:12px;border:1px solid #ccd5ce;border-radius:8px">
+<label for="loginPassword">Password</label><input id="loginPassword" type="password" autocomplete="current-password" required style="display:block;width:100%;box-sizing:border-box;margin:6px 0 16px;padding:12px;border:1px solid #ccd5ce;border-radius:8px">
+<button id="loginButton" type="submit" class="btn" style="width:100%">Sign in</button></form><p id="loginMessage" role="alert" style="color:#a33;margin-top:12px"></p>
+</div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body></html>
