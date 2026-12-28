@@ -30,6 +30,8 @@ import integrity
 from sensor_quality import assess_sensor_quality
 import store
 from auth import require_roles
+from rate_limit import allow
+from public_url import public_base_url
 from models import db
 
 main_bp = Blueprint("main", __name__)
@@ -92,6 +94,12 @@ def api_sensor_anomaly(device_id):
 
 @main_bp.get("/")
 def index():
+    # Sent as a plain file so Jinja never parses the page's JavaScript.
+    return send_file(BASE_DIR / "templates" / "home.html")
+
+
+@main_bp.get("/app")
+def operator_app():
     return render_template("index.html")
 
 
@@ -156,7 +164,14 @@ def api_bottle(token):
     bottle = store.find_bottle(token)
     if not bottle:
         return jsonify({"error": "not_found"}), 404
-    return jsonify(bottle.to_dict())
+    return jsonify(_basic_bottle(bottle))
+
+
+def _basic_bottle(bottle):
+    """What anyone holding the QR may see, before the lid code is checked."""
+    data = bottle.to_dict()
+    return {key: data[key] for key in
+            ("token", "product", "origin", "batch", "harvest", "harvestDate")}
 
 
 @main_bp.post("/api/bottles")
@@ -225,7 +240,9 @@ def api_qr(token):
     if not store.find_bottle(token):
         return jsonify({"error": "not_found"}), 404
 
-    verify_url = f"{request.host_url.rstrip('/')}/?v={token}"
+    base = public_base_url(os.environ.get("PUBLIC_BASE_URL"), request.host_url,
+                           request.headers.get("X-Forwarded-Proto", ""))
+    verify_url = f"{base}/?v={token}"
     img = qrcode.make(verify_url, box_size=8, border=2)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -380,6 +397,10 @@ def api_verify():
     if not bottle:
         return jsonify({"error": "unknown_token"}), 404
 
+    # Checked before any blockchain write, which costs gas on every call.
+    if not (allow(("bottle", token), 5, 600) and allow("all", 60, 60)):
+        return jsonify({"error": "too_many_attempts"}), 429
+
     session_id = "S-" + uuid4().hex[:8].upper()
 
     if code != (bottle.code or "").upper():
@@ -421,7 +442,10 @@ def api_verify():
         "result": result,
         "session": session_id,
         "note": note,
-        "bottle": bottle.to_dict(),
+        "bottle": (_basic_bottle(bottle) if result == "FAILED_CODE"
+                   else bottle.to_dict()),
+        "batch": (None if result == "FAILED_CODE" or not (batch := store.find_batch(bottle.batch))
+                  else batch.to_dict()),
         "blockchain": blockchain_info,
     })
 

@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HiveTrust: honey that adds up</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Nunito,sans-serif;background:#26301a;color:#fff6dc;transition:background .8s}
+canvas{position:fixed;inset:0;z-index:0}
+body::after{content:'';position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at 70% 25%,#ffc46622,transparent 45%,#0009)}
+main{position:relative;z-index:1;pointer-events:none}
+section{min-height:100vh;display:flex;align-items:center;padding:6vw}
+section:nth-child(even){justify-content:flex-end}
+.t{max-width:28rem;pointer-events:auto;opacity:0;transform:translateY(60px) rotate(2deg);transition:1s cubic-bezier(.2,1.4,.4,1)}
+.in .t{opacity:1;transform:none}
+h1,h2{font-family:'Baloo 2',sans-serif;line-height:1;text-shadow:0 4px 20px #0008}
+h1{font-size:clamp(3rem,9vw,6.5rem)}
+h2{font-size:clamp(2.2rem,5vw,3.6rem)}
+p{font-size:1.15rem;line-height:1.6;margin:1rem 0;text-shadow:0 2px 8px #000}
+a{display:inline-block;background:#e9a62c;color:#2a1c05;font-weight:700;padding:.9rem 1.6rem;border-radius:99px;text-decoration:none;transition:transform .2s}
+a:hover,a:focus-visible{transform:scale(1.08) rotate(-2deg);outline:3px solid #fff}
+#bar{position:fixed;top:0;left:0;height:6px;background:#e9a62c;z-index:2;width:0}
+@media(max-width:700px){section{align-items:flex-end}}
+@media(prefers-reduced-motion:reduce){.t{transition:none}}
+#game{background:#000a;border-radius:18px;padding:1rem}label{display:block;margin:.4rem 0}input{width:100%;accent-color:#e9a62c}
+#out{font-weight:700;margin:.4rem 0 0}.bad #out{color:#ff8a75}
+nav{position:fixed;right:10px;top:40%;z-index:3;display:grid;gap:12px}nav button{width:12px;height:12px;border-radius:50%;border:2px solid #fff6dc;background:none;cursor:pointer}nav button.on{background:#e9a62c;transform:scale(1.4)}
+#snd{position:fixed;left:14px;bottom:14px;z-index:3;border:0;border-radius:99px;padding:.6rem 1rem;background:#e9a62c;color:#2a1c05;font-weight:700;cursor:pointer}
+.t{padding:1.2rem;border-radius:22px}
+.in .t:hover{background:#0007;box-shadow:0 18px 50px #0008,0 0 0 1px #e9a62c88;backdrop-filter:blur(6px)}
+h1 span,h2 span{display:inline-block;transition:transform .35s cubic-bezier(.3,2,.5,1),color .3s}
+h1 span:hover,h2 span:hover{transform:translateY(-10px) rotate(-4deg);color:#ffc75a}
+a{position:relative;overflow:hidden}a::after{content:'';position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,#fff9 50%,transparent 65%);transform:translateX(-120%)}a:hover::after{transform:translateX(120%);transition:transform .7s}
+nav button:hover,#snd:hover{transform:scale(1.35);box-shadow:0 0 16px #e9a62c}
+#tip{position:fixed;z-index:4;pointer-events:none;background:#fff6dc;color:#2a1c05;padding:.35rem .8rem;border-radius:99px;font-weight:700;opacity:0;transition:opacity .2s}
+header{position:fixed;top:14px;right:14px;z-index:3;display:flex;gap:8px}header a{padding:.5rem 1rem}
+#cards{display:flex;gap:8px;margin-bottom:.4rem}#cards div{flex:1;background:#000a;border:1px solid #e9a62c66;border-radius:14px;padding:.6rem;font-size:.85rem;animation:bob 3s ease-in-out infinite alternate}#cards div:nth-child(2){animation-delay:-1s}#cards div:nth-child(3){animation-delay:-2s}#cards div:hover{border-color:#ffc75a}#cards b{display:block;font-size:1.5rem}
+@keyframes bob{to{translate:0 -8px}}@media(prefers-reduced-motion:reduce){ #cards div{animation:none}}
+</style>
+<style>html{scroll-behavior:smooth}
+#dash{position:relative;z-index:1;padding:80px 4vw 60px}#dash p{font-size:.95rem;margin:.4rem 0;text-shadow:none}
+#dash h1,#dash h2{font-size:1.8rem;text-shadow:none}
+.app{max-width:1200px;margin:auto;background:#140e04b8;backdrop-filter:blur(10px);border:1px solid #e9a62c55;border-radius:26px;padding:22px;animation:none}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.side{font-size:.8rem;opacity:.7}.top{display:flex;justify-content:space-between;align-items:center;margin:12px 0}
+#dash button{font:inherit;font-weight:700;border:1px solid #e9a62c77;border-radius:99px;padding:.55rem 1rem;background:none;color:#fff6dc;cursor:pointer;transition:transform .25s,background .25s}
+#dash button:hover,#dash button.active,#dash .btn{background:#e9a62c;color:#2a1c05}#dash button:hover{transform:translateY(-3px) scale(1.04)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}.section{margin-top:18px}
+.card,.hero,.table-wrap{background:#00000080;border:1px solid #e9a62c44;border-radius:18px;padding:18px;transition:transform .35s cubic-bezier(.2,1.4,.4,1),border-color .3s;overflow:auto}
+.card:hover,.hero:hover{transform:translateY(-6px);border-color:#ffc75a}.metric{font-size:1.9rem;font-weight:800;color:#ffc75a}.muted{opacity:.75;font-size:.85rem}
+#dash table{width:100%;border-collapse:collapse}#dash td,#dash th{padding:8px;text-align:left;border-bottom:1px solid #fff2}
+#dash input{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #e9a62c77;background:#fff6dc;color:#2a1c05}
+.notice,.dangerbox,.success{padding:12px;border-radius:12px;background:#e9a62c22;border:1px solid #e9a62c88;margin-top:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#apiStatus span{color:#ffc75a!important}
+</style>
+</head>
+<body>
+<div id="bar"></div><header><a href="#verify">Verify a jar</a><a href="#dash">Dashboard</a></header><div id="tip"></div><nav></nav><button id="snd">Sound off</button>
+<main id="story">
+<section><div class="t"><h1>Honey that adds up</h1><p>HiveTrust checks whether a harvest record is physically possible. Scroll to follow the bees.</p></div></section>
+<section><div class="t"><h2>The hive keeps score</h2><p>Sensors track four signals, including weight. In this prototype the readings are simulated.</p><div id="cards"><div>Temperature<b data-v="36.2" data-u=" °C"></b></div><div>Humidity<b data-v="67" data-u="%"></b></div><div>Weight<b data-v="28.4" data-u=" kg"></b></div></div><small>Simulated values, not live data</small></div></section>
+<section><div class="t"><h2>Weight has to match</h2><p>If more honey is recorded than the hive lost, the harvest is flagged with the reason.</p><div id="game"><label>Hive lost <b id="av">12</b> kg<input id="a" type="range" min="5" max="25" value="12"></label><label>You record <b id="bv">12</b> kg<input id="b" type="range" min="5" max="25" value="12"></label><p id="out" role="status">Try to cheat: move a slider.</p></div></div></section>
+<section><div class="t"><h2>Sealed in a chain</h2><p>Each record is hashed and anchored on the Sepolia testnet, so later edits show up.</p></div></section>
+<section><div class="t"><h2>Open the lid, check the jar</h2><p>The QR code shows a preview. The code under the cap unlocks the full report.</p><a href="#verify">Verify a jar</a></div></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const R=new THREE.WebGLRenderer({antialias:true,alpha:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(R.domElement);
+const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(50,1,.1,200);
+R.outputEncoding=THREE.sRGBEncoding;R.toneMapping=THREE.ACESFilmicToneMapping;
+const col=c=>new THREE.Color(c).convertSRGBToLinear();
+function tex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'));
+ const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t}
+const env=tex(512,256,g=>{const l=g.createLinearGradient(0,0,0,256);
+ [[0,'#8fb4d8'],[.45,'#ffe2ac'],[.55,'#b98a45'],[1,'#2c2410']].forEach(x=>l.addColorStop(...x));
+ g.fillStyle=l;g.fillRect(0,0,512,256);g.fillStyle='#fff';g.beginPath();g.arc(360,70,26,0,7);g.fill()});
+env.mapping=THREE.EquirectangularReflectionMapping;
+S.environment=new THREE.PMREMGenerator(R).fromEquirectangular(env).texture;
+S.add(new THREE.HemisphereLight(0xffe8c0,0x26200e,.5));
+const sun=new THREE.DirectionalLight(0xffd9a0,1.8);sun.position.set(5,8,6);S.add(sun);
+const M=(c,o={})=>new THREE.MeshStandardMaterial({color:col(c),roughness:.6,...o});
+const G1=(c,o={})=>new THREE.MeshPhysicalMaterial({color:col(c),roughness:.12,clearcoat:1,...o});
+const speck=(g,w,h,n,c)=>{g.fillStyle=c;for(let i=0;i<n;i++)g.fillRect(Math.random()*w,Math.random()*h,1,3)};
+const wood=M('#ffffff',{map:tex(256,128,g=>{g.fillStyle='#a8743f';g.fillRect(0,0,256,128);
+ for(let i=0;i<90;i++){g.strokeStyle='rgba(70,40,15,'+Math.random()*.4+')';g.beginPath();const y=Math.random()*128;g.moveTo(0,y);g.bezierCurveTo(80,y+6,170,y-6,256,y);g.stroke()}})});
+const stripes=M('#ffffff',{roughness:.85,map:tex(128,256,g=>{
+ [['#3a2408',0],['#d9901c',50],['#241505',88],['#e0a02a',126],['#241505',162],['#c9841a',198],['#1c1004',226]].forEach(x=>{g.fillStyle=x[0];g.fillRect(0,x[1],128,256)});
+ speck(g,128,256,2200,'rgba(255,225,150,.4)')})});
+const fur=M('#8a6424',{roughness:1}),dark=M('#1b1208',{roughness:.45}),eye=G1('#140b05');
+const wax=M('#e8a93a',{roughness:.45}),brass=M('#c9a056',{metalness:1,roughness:.28});
+const honey=G1('#d97a00',{transparent:true,opacity:.9,emissive:col('#4a2000')});
+const wingM=new THREE.MeshPhysicalMaterial({map:tex(256,128,g=>{g.fillStyle='rgba(215,232,240,.35)';g.fillRect(0,0,256,128);
+ g.strokeStyle='rgba(70,50,30,.9)';g.lineWidth=2;[10,35,64,95,118].forEach(y=>{g.beginPath();g.moveTo(0,64);g.quadraticCurveTo(110,y,256,y);g.stroke()})}),
+ transparent:true,side:2,depthWrite:false,roughness:.15,clearcoat:1});
+const mesh=(g,m,x=0,y=0,z=0,p=S)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);p.add(o);return o};
+const ball=new THREE.SphereGeometry(1,24,18),hex=new THREE.CylinderGeometry(1,1,.5,6);
+
+const abdG=ball.clone().rotateX(Math.PI/2);
+{const u=abdG.attributes.uv,q=abdG.attributes.position;for(let i=0;i<u.count;i++)u.setXY(i,u.getX(i),(q.getZ(i)+1)/2)}
+const hairs=new THREE.BufferGeometry(),hp=[];
+for(let i=0;i<260;i++){const d=new THREE.Vector3().randomDirection?new THREE.Vector3().randomDirection():new THREE.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize();
+ hp.push(d.x*.15,d.y*.15,d.z*.15+.12,d.x*.21,d.y*.21,d.z*.21+.11)}
+hairs.setAttribute('position',new THREE.Float32BufferAttribute(hp,3));
+const hairM=new THREE.LineBasicMaterial({color:col('#d9b265'),transparent:true,opacity:.8});
+const rod=(a,b,r,p)=>{const d=b.clone().sub(a),o=mesh(new THREE.CylinderGeometry(r,r,d.length(),5),dark,0,0,0,p);
+ o.position.copy(a).addScaledVector(d,.5);o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize())};
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const wingG=new THREE.CircleGeometry(1,24).rotateX(-Math.PI/2);
+const proto=new THREE.Group();
+mesh(abdG,stripes,0,-.03,-.22,proto).scale.set(.17,.165,.29);
+mesh(ball,fur,0,0,.12,proto).scale.setScalar(.15);
+proto.add(new THREE.LineSegments(hairs,hairM));
+mesh(ball,dark,0,-.01,.3,proto).scale.set(.11,.11,.09);
+for(const x of [-1,1]){
+ mesh(ball,eye,x*.085,.015,.32,proto).scale.set(.048,.085,.06);
+ rod(V(x*.03,.07,.36),V(x*.09,.17,.43),.008,proto);rod(V(x*.09,.17,.43),V(x*.13,.13,.55),.008,proto);
+ [.2,.1,0].forEach((z,i)=>{const k=V(x*.19,-.15,z+(1-i)*.08);rod(V(x*.08,-.08,z),k,.014,proto);rod(k,V(x*.22,-.3,z+(1-i)*.14),.01,proto)});
+}
+function bee(){
+ const b=proto.clone();
+ b.wings=[-1,1].map(x=>{const p=new THREE.Group();p.position.set(x*.06,.13,.1);b.add(p);
+  const w=mesh(wingG,wingM,x*.27,0,-.07,p);w.scale.set(.28,1,.1);w.rotation.y=x*.3;return p});
+ S.add(b);return b;
+}
+const N=innerWidth<700?28:55;
+const bees=Array.from({length:N},(_,i)=>{const b=bee();b.i=i;b.r=Math.random();b.scale.setScalar(.8+Math.random()*.5);return b});
+
+const stage=i=>{const g=new THREE.Group();g.position.y=-i*14;S.add(g);return g};
+const G=[0,1,2,3,4].map(stage);
+// honeycomb
+const cellG=new THREE.CylinderGeometry(.6,.6,.5,6,1,true),rimG=new THREE.TorusGeometry(.57,.06,8,6);
+const cells=[];
+for(let q=-3;q<=3;q++)for(let r=-3;r<=3;r++){if(Math.abs(q+r)>3)continue;
+ const c=new THREE.Group();c.position.set((q+r/2)*1.04,r*.9,-1);G[0].add(c);
+ const w=mesh(cellG,wax,0,0,0,c);w.material.side=2;w.rotation.x=Math.PI/2;
+ mesh(rimG,wax,0,0,.25,c).rotation.z=Math.PI/6;
+ const h=mesh(hex,Math.random()<.7?honey:wax,0,0,Math.random()*.15-.15,c);h.scale.set(.54,.3,.54);h.rotation.x=Math.PI/2;
+ cells.push(c)}
+// wooden hive
+[-1.3,-.25,.8].forEach(y=>{mesh(new THREE.BoxGeometry(3,1,2.4),wood,0,y,0,G[1]);mesh(new THREE.BoxGeometry(.8,.12,.1),dark,0,y+.15,1.22,G[1])});
+mesh(new THREE.BoxGeometry(3.4,.3,2.8),M('#5d6b66',{metalness:.6,roughness:.45}),0,1.48,0,G[1]);
+mesh(new THREE.BoxGeometry(3.2,.18,3),wood,0,-1.9,.2,G[1]);
+mesh(new THREE.BoxGeometry(1.5,.14,.1),dark,0,-1.7,1.22,G[1]);
+// scale
+mesh(new THREE.CylinderGeometry(.12,.5,3,24),brass,0,-.5,0,G[2]);
+const beam=new THREE.Group();beam.position.y=1.1;G[2].add(beam);
+mesh(new THREE.BoxGeometry(5,.12,.12),brass,0,0,0,beam);
+const pans=[-2.4,2.4].map(x=>mesh(new THREE.CylinderGeometry(.9,.6,.2,32),brass,x,-.9,0,beam));
+// chain
+const links=Array.from({length:7},(_,i)=>{const l=mesh(new THREE.TorusGeometry(.6,.13,16,48),brass,(i-3)*.9,0,0,G[3]);l.rotation.x=i%2*Math.PI/2;return l});
+// jar
+const jar=new THREE.Group();G[4].add(jar);
+const lathe=a=>new THREE.LatheGeometry(a.map(p=>new THREE.Vector2(...p)),48);
+mesh(lathe([[0,-1.45],[1.05,-1.45],[1.22,-1.25],[1.22,.8],[.9,1.15],[0,1.15]]),honey,0,0,0,jar);
+mesh(lathe([[0,-1.55],[1.15,-1.55],[1.33,-1.3],[1.33,.85],[.98,1.25],[.98,1.5]]),G1('#ffffff',{transparent:true,opacity:.18,side:2,depthWrite:false}),0,0,0,jar);
+mesh(new THREE.CylinderGeometry(1.08,1.08,.38,48),brass,0,1.65,0,jar);
+mesh(new THREE.CylinderGeometry(1.35,1.35,1,48,1,true),M('#ffffff',{map:tex(1024,128,g=>{g.fillStyle='#f3e6c4';g.fillRect(0,0,1024,128);
+ g.fillStyle='#3b2a10';g.font='bold 60px Georgia';g.textAlign='center';[128,640].forEach(x=>g.fillText('HiveTrust',x,85))})}),0,-.25,0,jar);
+const pg=new THREE.BufferGeometry(),pts=[];
+for(let i=0;i<700;i++)pts.push((Math.random()-.5)*30,8-Math.random()*72,(Math.random()-.5)*16-3);
+pg.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+const pollen=new THREE.Points(pg,new THREE.PointsMaterial({color:0xffd98a,size:.14,transparent:true,opacity:.7,depthWrite:false,map:tex(64,64,g=>{const r=g.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'#fff');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,64,64)})}));S.add(pollen);
+
+// flower meadow
+const petal=M('#fff1d6'),pink=M('#e8748a'),heart=M('#f0a818'),stem=M('#4f7a32');
+const flowers=[];
+[0,1].forEach(k=>{for(let i=0;i<22;i++){const f=new THREE.Group();f.position.set((Math.random()-.5)*10,-4.6+Math.random(),(Math.random()-.5)*4-1);G[k].add(f);
+ mesh(new THREE.CylinderGeometry(.03,.05,1.6,5),stem,0,-.8,0,f);
+ const head=new THREE.Group();head.rotation.x=.7;f.add(head);
+ for(let j=0;j<7;j++){const a=j/7*6.283;const q=mesh(ball,i%3?petal:pink,Math.cos(a)*.22,0,Math.sin(a)*.22,head);q.scale.set(.18,.04,.09);q.rotation.y=-a}
+ mesh(ball,heart,0,.04,0,head).scale.set(.13,.08,.13);flowers.push(f)}});
+// queen follows the pointer
+const queen=bee();queen.scale.setScalar(2);
+mesh(new THREE.CylinderGeometry(.09,.07,.09,5,1,true),brass,0,.17,.3,queen);
+// honey drips
+const drips=Array.from({length:10},()=>{const d=mesh(ball,honey,(Math.random()-.5)*5,0,.2,G[0]);d.scale.set(.07,.16,.07);d.o=Math.random()*5;return d});
+// cheat game
+let cheat=0,tilt=0;
+const check=()=>{const x=+a.value,y=+b.value,d=y-x;av.textContent=x;bv.textContent=y;cheat=Math.abs(d)>.5?1:0;tilt=Math.max(-.5,Math.min(.5,-d*.05));
+ game.className=cheat?'bad':'';
+ out.textContent=d>0?'Flagged: '+d+' kg appeared from nowhere. The bees noticed.':d<0?'Flagged: '+-d+' kg missing. Possible diversion.':'Weights match. The bees are calm.'};
+a.oninput=b.oninput=check;
+// section dots
+const nav=document.querySelector('nav');
+const dots=['Start','Hive','Weight','Chain','Jar'].map((n,i)=>{const d=document.createElement('button');d.setAttribute('aria-label',n);
+ d.onclick=()=>document.querySelectorAll('section')[i].scrollIntoView({behavior:'smooth'});nav.append(d);return d});
+// buzz sound
+let ac,vol;
+snd.onclick=()=>{if(!ac){ac=new AudioContext();vol=ac.createGain();vol.gain.value=0;vol.connect(ac.destination);
+ [180,187].forEach(h=>{const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=h;const l=ac.createBiquadFilter();l.frequency.value=500;o.connect(l).connect(vol);o.start()})}
+ ac.resume();const on=snd.textContent==='Sound off';snd.textContent=on?'Sound on':'Sound off';vol.gain.value=on?.025:0};
+// headline letters, word-safe
+document.querySelectorAll('h1,h2').forEach(h=>{h.setAttribute('aria-label',h.textContent);
+ h.innerHTML=h.textContent.split(' ').map(w=>'<b aria-hidden="true" style="white-space:nowrap">'+[...w].map(c=>'<span>'+c+'</span>').join('')+'</b>').join(' ')});
+// swaying grass
+const blade=new THREE.ConeGeometry(.04,1,4).translate(0,.5,0),grassM=M('#5f8a34'),grass=[];
+[0,1].forEach(k=>{for(let i=0;i<120;i++){const g=mesh(blade,grassM,(Math.random()-.5)*12,-6,(Math.random()-.5)*4-1,G[k]);g.scale.y=.5+Math.random();grass.push(g)}});
+// falling petals
+const falling=Array.from({length:30},()=>{const q=mesh(ball,Math.random()<.5?petal:pink);q.scale.set(.1,.015,.06);q.position.set((Math.random()-.5)*18,8-Math.random()*70,(Math.random()-.5)*8);return q});
+// foragers that visit flowers
+const foragers=Array.from({length:8},(_,i)=>{const b=bee();b.i=i;return b});
+const fp=new THREE.Vector3();
+// hover on 3D objects
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2(9,9);
+const names=['Honeycomb: where honey is stored','Hive: weighed by sensors','Scale: the numbers must match','Chain: edits show up','Jar: unlock it with the lid code'];
+let hover=-1,cellHit=null;const grow=[0,0,0,0,0];
+addEventListener('pointermove',e=>{ptr.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);tip.style.left=e.clientX+14+'px';tip.style.top=e.clientY+14+'px'});
+const targets=[cells,[...G[1].children].filter(o=>o.geometry&&o.geometry.type==='BoxGeometry'),[...G[2].children],links,[jar]];
+function hoverCheck(i){if(scrollY>story.offsetHeight-innerHeight/2){hover=-1;cellHit=null;tip.style.opacity=0;return}ray.setFromCamera(ptr,C);const h=ray.intersectObjects(targets[i],true)[0];
+ hover=h?i:-1;cellHit=h&&i===0?h.object.parent:null;tip.textContent=h?names[i]:tip.textContent;tip.style.opacity=h?1:0;document.body.style.cursor=h?'pointer':''}
+let p=0,goal=0,mx=0,my=0,burst=0,W,H,T=0,last=0;
+const sky=['#26301a','#1f3326','#3a2c17','#1b2a30','#40240c'];
+const onScroll=()=>{const h=story.offsetHeight-innerHeight;goal=Math.min(4,scrollY/h*4);
+ bar.style.width=Math.min(1,scrollY/h)*100+'%';document.body.style.background=sky[Math.round(goal)]};
+addEventListener('scroll',onScroll,{passive:true});
+addEventListener('pointermove',e=>{mx=e.clientX/W*2-1;my=1-e.clientY/H*2});
+addEventListener('pointerdown',()=>burst=1);
+const resize=()=>{W=innerWidth;H=innerHeight;R.setSize(W,H);C.aspect=W/H;C.updateProjectionMatrix()};
+addEventListener('resize',resize);resize();onScroll();
+const io=new IntersectionObserver(es=>es.forEach(e=>e.target.classList.toggle('in',e.isIntersecting)),{threshold:.35});
+document.querySelectorAll('section').forEach(s=>io.observe(s));
+
+const slow=matchMedia('(prefers-reduced-motion: reduce)').matches?.2:1;
+const v=new THREE.Vector3(),m=new THREE.Vector3();
+function frame(now){
+ const dt=Math.min((now-last)/1000,.05);last=now;T+=dt*slow;
+ p+=(goal-p)*.07;burst*=.95;
+ const wide=W>700,side=i=>wide?(i%2?-3.2:3.2):0;
+ G.forEach((g,i)=>{g.position.x=side(i);g.position.y=-i*14+(wide?0:1.8);g.scale.setScalar(wide?1:.7);g.rotation.y=Math.sin(T*.6+i)*.35+(p-i)*1.2});
+ const a=Math.floor(p),b=Math.min(a+1,4),f=p-a;
+ C.position.set(mx*1.2,-p*14+my*.8,11+Math.sin(f*Math.PI)*5);C.lookAt(0,-p*14,0);
+ m.set(mx*5*(wide?1.3:.6),-p*14+my*4.5,1);
+ const cx=side(a)+(side(b)-side(a))*f;
+ bees.forEach(o=>{
+  const t=T*(.5+o.r*.8)+o.i*2.4,rad=2.4+o.r*2+Math.sin(f*Math.PI)*3+burst*6;
+  v.set(cx+Math.cos(t)*rad*(wide?1:.6),-p*14+Math.sin(t*1.7+o.i)*2.2+(wide?0:1.8),Math.sin(t)*rad*.7);
+  const d=v.distanceTo(m);if(d<2)v.addScaledVector(v.clone().sub(m).normalize(),2-d);
+  const prev=o.position.clone();const angry=cheat&&Math.abs(p-2)<.5;if(angry)v.set(side(2)+Math.cos(t*5)*(1.5+o.r),-28+Math.sin(t*7)*2,Math.sin(t*5)*2);
+  o.position.lerp(v,angry?.12:.06);
+  if(prev.distanceToSquared(o.position)>1e-6){o.lookAt(o.position.clone().multiplyScalar(2).sub(prev));o.rotateZ(Math.sin(t)*.3)}
+  const flap=Math.sin(T*70+o.i)*.8;o.wings[0].rotation.z=-flap;o.wings[1].rotation.z=flap;
+ });
+ queen.position.lerp(m,.04);queen.lookAt(C.position);
+ queen.wings[0].rotation.z=-Math.sin(T*60)*.8;queen.wings[1].rotation.z=Math.sin(T*60)*.8;
+ flowers.forEach((f,i)=>f.rotation.z=Math.sin(T*1.3+i)*.12);
+ drips.forEach(d=>{const k=(T+d.o)%5;d.position.y=1-k*k*.3;d.visible=Math.abs(p)<1});
+ dots.forEach((d,i)=>d.classList.toggle('on',i===Math.round(p)));
+ if(vol)ac.state==='running'&&document.hidden&&ac.suspend();
+ hoverCheck(Math.round(p));
+ G.forEach((g,i)=>{grow[i]+=((hover===i&&i>0?.12:0)-grow[i])*.1;g.scale.multiplyScalar(1+grow[i])});
+ grass.forEach((g,i)=>g.rotation.z=Math.sin(T*1.6+g.position.x*.8)*.22);
+ falling.forEach((q,i)=>{q.position.y-=dt*slow*(.4+i%4*.15);q.position.x+=Math.sin(T+i)*.006;q.rotation.x+=dt*slow;q.rotation.z+=dt*slow*.7;if(q.position.y<-64)q.position.y=8});
+ foragers.forEach(o=>{const k=o.i<4?0:1,cycle=T*.22+o.i*.37,n=(Math.floor(cycle)*7+o.i*5)%22,fl=flowers[k*22+n];
+  fl.getWorldPosition(fp);const landed=cycle%1>.55;fp.y+=landed?.14:.7+Math.sin(T*5+o.i)*.15;
+  const was=o.position.clone();o.position.lerp(fp,.04);
+  if(was.distanceToSquared(o.position)>1e-5)o.lookAt(o.position.clone().multiplyScalar(2).sub(was));
+  const w=Math.sin(T*(landed?12:70)+o.i)*(landed?.2:.8);o.wings[0].rotation.z=-w;o.wings[1].rotation.z=w});
+ cells.forEach(c=>{const on=c===cellHit;c.scale.setScalar(c.scale.x+((on?1.25:1)-c.scale.x)*.15)});
+ cells.forEach((c,i)=>c.position.z=-1+Math.sin(T*2+i*.5)*.35);
+ beam.rotation.z+=(tilt+Math.sin(T*1.5)*.03-beam.rotation.z)*.08;pans.forEach(x=>x.rotation.z=-beam.rotation.z);
+ links.forEach((l,i)=>l.position.y=Math.sin(T*2+i*.7)*.35);
+ jar.position.y=Math.sin(T*1.8)*.25;jar.rotation.y=T*.5;
+ pollen.rotation.y=Math.sin(T*.1)*.2;
+ R.render(S,C);requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+<script>
+const tick=()=>document.querySelectorAll('#cards b').forEach(b=>b.textContent=(+b.dataset.v+(Math.random()-.5)*.4).toFixed(1)+b.dataset.u);
+tick();setInterval(tick,1500);
+</script>
+<div id="dash"><div class="app" id="hiveApp">
+<div class="side-col">
+<div class="brand"><span>🐝</span><div><b>HiveTrust</b><small>AI + Provenance</small></div></div>
+<div class="tabs">
+<button class="nav active" data-page="dashboard">⌂ Dashboard</button>
+<button class="nav" data-page="hives">🐝 Smart Hives</button>
+<button class="nav" data-page="batches">🍯 Honey Batches</button>
+<button class="nav" data-page="ledger">🔗 Blockchain & Security</button>
+<button class="nav" data-page="verify">📱 Consumer Verify</button>
+<button class="nav" data-page="about">ℹ️ Research Concept</button>
+</div>
+<div class="side"><b>HiveTrust</b><br><button class="btn" id="goAdd">Add batches, bottles, harvests</button></div>
+</div>
+<div class="mainc">
+<div class="top"><div><div class="eyebrow">SMART BEEKEEPING PLATFORM</div><h1 id="title">Dashboard</h1></div><div id="sessionBar"></div></div>
+<div class="body" id="content"></div>
+</div></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>(()=>{
+const want=location.hash==='#verify'||/[?&](v|verify)=/.test(location.search);
+const go=()=>document.getElementById('dash').scrollIntoView({behavior:'smooth'});
+
+// HiveTrust AI visual preview: authentication is disabled. No backend writes are performed.
+const API = ""; // Backend calls remain unavailable while Azure is stopped.
+const PREVIEW_MODE = false;
+// Public preview: no sign-in required. All displayed records are illustrative.
+const hiveApp = document.getElementById('hiveApp');
+hiveApp.hidden = false;
+let hiveAccessToken = null, hiveUser = null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let page="dashboard", cache={stats:null,database:null,devices:[],harvests:[],sensors:[],sensorErrors:[],blockchain:null,apiStatus:'Connecting to HiveTrust API…'};
+const api = async (path, options={}) => {
+  const response = await fetch(API+path,{...options,headers:{Accept:"application/json",...(hiveAccessToken?{Authorization:"Bearer "+hiveAccessToken}:{}),...(options.body?{"Content-Type":"application/json"}:{}),...(options.headers||{})}});
+  const text = await response.text(); let data={}; try{data=text?JSON.parse(text):{}}catch{data={message:text}}
+  if(!response.ok) throw new Error(data.error||data.message||`API ${response.status}`);
+  return data;
+};
+const arr = v => Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
+const pickArray = (obj,keys) => {for(const k of keys) if(Array.isArray(obj?.[k])) return obj[k]; return []};
+const card=(t,v,s,c="")=>`<div class="card"><div class="muted">${esc(t)}</div><div class="metric ${c}">${esc(v)}</div><div class="muted">${esc(s)}</div></div>`;
+function shell(title,html){$("#title").textContent=title;$("#content").innerHTML=html;}
+function statusLine(){return `<div id="apiStatus" class="muted" style="margin:0 0 14px">${cache.apiStatus}</div>`}
+async function refresh(){
+  if(PREVIEW_MODE){
+    cache.stats={batches:12,bottles:486,devices:8,gateways:2,readings:18420,total_scans:327,harvest_mismatches:1};
+    cache.database={devices:[{device_id:'HIVE-001',gateway_id:'GW-01',status:'Preview · online',last_seen:'Sample timestamp'},{device_id:'HIVE-002',gateway_id:'GW-01',status:'Preview · online',last_seen:'Sample timestamp'},{device_id:'HIVE-003',gateway_id:'GW-02',status:'Preview · attention',last_seen:'Sample timestamp'}],bottles:[{batch_id:'BATCH-2026-001',bottle_id:'HT-0001',status:'Preview record'},{batch_id:'BATCH-2026-002',bottle_id:'HT-0002',status:'Preview record'}]};
+    cache.devices=cache.database.devices;
+    cache.harvests=[{batch_id:'BATCH-2026-001',hive_id:'HIVE-001',harvest_date:'Sample date',quantity_kg:24.5,status:'Preview record'},{batch_id:'BATCH-2026-002',hive_id:'HIVE-002',harvest_date:'Sample date',quantity_kg:18.2,status:'Preview record'}];
+    cache.sensors=[{device_id:'HIVE-001',temperature_c:34.2,humidity_pct:61.4,weight_kg:42.8,activity:'Normal'},{device_id:'HIVE-002',temperature_c:35.1,humidity_pct:64.2,weight_kg:38.6,activity:'Monitor'},{device_id:'HIVE-003',temperature_c:33.8,humidity_pct:59.7,weight_kg:45.1,activity:'Normal'}];
+    cache.sensorErrors=[];cache.blockchain={configured:false,network:'Sepolia (preview)',chain_id:11155111,reason:'Preview only — no live connection'};
+    cache.apiStatus='<span style="color:#9a6900">● PREVIEW MODE — illustrative sample data, not live backend records. Authentication is disabled.</span>';
+    return;
+  }
+  const jobs=await Promise.allSettled([api('/api/stats'),api('/api/database'),api('/api/harvests'),api('/api/blockchain/status')]);
+  const [stats,db,harvests,chain]=jobs;
+  cache.stats=stats.status==='fulfilled'?stats.value:null;
+  cache.database=db.status==='fulfilled'?db.value:null;
+  cache.devices=cache.database?pickArray(cache.database,['devices']):[];
+  cache.harvests=harvests.status==='fulfilled'?pickArray(harvests.value,['harvests','items','data']).concat(Array.isArray(harvests.value)?harvests.value:[]):[];
+  cache.blockchain=chain.status==='fulfilled'?chain.value:null;
+  cache.sensors=[]; cache.sensorErrors=[];
+  const deviceJobs=await Promise.allSettled(cache.devices.map(d=>{
+    const id=d.device_id??d.id;
+    return id?api('/api/sensor-data/'+encodeURIComponent(id)):Promise.resolve({readings:[]});
+  }));
+  deviceJobs.forEach((result,i)=>{
+    if(result.status==='fulfilled') cache.sensors.push(...pickArray(result.value,['readings','sensors','items','data']));
+    else cache.sensorErrors.push({device:cache.devices[i]?.device_id??cache.devices[i]?.id??'unknown',error:result.reason?.message||'request_failed'});
+  });
+  const required=[stats,db,harvests,chain];
+  const failed=required.filter(x=>x.status==='rejected').length+cache.sensorErrors.length;
+  cache.apiStatus=!hiveAccessToken?'Sign in to see your hive data. Bottle verification works without signing in.':failed?`<span style="color:#9a6900">Connected; ${failed} request(s) need attention.</span>`:`<span style="color:#1f7a50">● Live data</span>`;
+}
+function nav(){document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.page===page));}
+async function render(){nav();const titles={dashboard:'Dashboard',hives:'Smart Hives',batches:'Honey Batches',ledger:'Blockchain & Security',verify:'Consumer Verification',about:'Research Concept'};$('#title').textContent=titles[page];shell(titles[page],statusLine()+`<div class="card">Loading live data…</div>`);await refresh();({dashboard,hives,batches,ledger,verify,about}[page])();}
+document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{page=b.dataset.page;render()});
+function dashboard(){const s=cache.stats||{},db=cache.database||{};const batches=Number(s.batches??arr(db.batches).length??0),bottles=Number(s.bottles??arr(db.bottles).length??0),devices=Number(s.devices??arr(db.devices).length??0),gateways=Number(s.gateways??arr(db.gateways).length??0),readings=Number(s.readings??0),scans=Number(s.total_scans??0);shell('Dashboard',statusLine()+`<div class="hero"><div><div class="eyebrow" style="color:#9bc8ad">SMART BEEKEEPING</div><h2>From hive monitoring to trusted honey.</h2><p>Track your hives, batches and bottles, and check harvest records.</p><div class="actions"><button class="btn" onclick="render()">Refresh live data</button><button class="btn secondary" onclick="page='verify';render()">Verify honey</button></div></div><div style="font-size:72px">🐝</div></div><div class="grid section">${card('Honey batches',batches,'Database records')}${card('Bottles',bottles,'Traceable products')}${card('IoT devices',devices,'Registered devices')}${card('Gateways',gateways,'Registered gateways')}${card('Sensor readings',readings,'Stored readings')}${card('Verification scans',scans,'Recorded scans')}${card('Harvest mismatches',Number(s.harvest_mismatches??0),'Integrity checks',Number(s.harvest_mismatches??0)?'high':'low')}${card('Blockchain',cache.blockchain?.configured?'Configured':'Not configured',cache.blockchain?.reason||'Provider status',cache.blockchain?.configured?'low':'medium')}</div><div class="section card"><h2>System connection</h2><p class="muted">Azure API: currently unavailable</p><p class="muted">Database: preview data only — no live connection</p><p class="muted">Preview only: the figures shown here are illustrative sample values, not production records.</p></div>`);}
+function hives(){const rows=cache.devices;const body=rows.length?rows.map(d=>`<tr><td><b>${esc(d.device_id??d.id??'—')}</b></td><td>${esc(d.gateway_id??d.gateway??'—')}</td><td>${esc(d.status??'Registered')}</td><td>${esc(d.last_seen??d.updated_at??'—')}</td></tr>`).join(''):`<tr><td colspan="4" class="muted">No IoT devices are registered yet. Physical hive records are not currently exposed by the backend.</td></tr>`;shell('Smart Hives',statusLine()+`<div class="card"><div class="section-head"><h2>Registered IoT devices</h2><button class="btn" onclick="render()">Refresh</button></div><div class="table-wrap"><table class="table"><thead><tr><th>Device ID</th><th>Gateway</th><th>Status</th><th>Last update</th></tr></thead><tbody>${body}</tbody></table></div><p class="muted">The current backend schema exposes devices and gateways, not a separate physical-hive collection. Devices are not labelled as hives.</p></div><div class="section card"><h2>Recent sensor records</h2>${table(cache.sensors.slice(0,20))}${cache.sensorErrors.length?`<p class="muted">${cache.sensorErrors.length} device history request(s) failed.</p>`:''}</div>`)}
+function table(rows){if(!rows.length)return '<p class="muted">No records available.</p>';const keys=Object.keys(rows[0]).filter(k=>!['id','created_by','user_id'].includes(k)).slice(0,6);return `<div class="table-wrap"><table class="table"><thead><tr>${keys.map(k=>`<th>${esc(k.replaceAll('_',' '))}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,30).map(r=>`<tr>${keys.map(k=>`<td>${esc(typeof r[k]==='object'?JSON.stringify(r[k]):r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
+function batches(){drawBatches();qrLabels();addForms()}
+function qrLabels(){
+  const bottles=hiveAccessToken?arr(cache.database?.bottles):[];
+  if(!bottles.length)return;
+  const box=document.createElement('div');box.className='section card';
+  box.innerHTML='<h2>QR labels</h2>'+bottles.map(b=>{const t=encodeURIComponent(b.token);return `<p><b>${esc(b.product)}</b> · batch ${esc(b.batch)} · ${esc(b.token)}<br><a class="btn" href="/api/qr/${t}" download="${t}.png">Download QR</a> <button class="btn" data-token="${esc(b.token)}">Print label</button></p>`}).join('');
+  box.querySelectorAll('[data-token]').forEach(x=>x.onclick=()=>printLabel(bottles.find(b=>b.token===x.dataset.token)));
+  $('#content').append(box);
+}
+function printLabel(b){
+  const w=window.open('','_blank','width=420,height=560');
+  if(!w){alert('Allow pop-ups to print the label.');return}
+  w.document.write(`<title>${esc(b.token)}</title><body style="font-family:sans-serif;text-align:center"><h2>${esc(b.product)}</h2><p>${esc(b.origin)}</p><img src="${location.origin}/api/qr/${encodeURIComponent(b.token)}" width="240" onload="print()"><p>${esc(b.token)}</p><p>Scan, then enter the code found inside the cap.</p></body>`);
+  w.document.close();
+}
+const FORMS=[
+ ['batches','New batch','Create batch',[['id','Batch ID (optional)'],['hive','Hive ID'],['location','Location'],['qty','Quantity (kg)','number']]],
+ ['bottles','New bottle','Create bottle',[['batch','Batch ID'],['hive','Hive ID'],['product','Product name'],['origin','Origin'],['moisture','Moisture %','number']]],
+ ['harvests','New harvest','Check and save harvest',[['hive','Hive ID'],['before','Hive weight before (kg)','number'],['after','Hive weight after (kg)','number'],['extracted','Extracted (kg)','number'],['recorded','Recorded (kg)','number'],['moisture','Moisture %','number']]]
+];
+function addForms(){
+  const box=document.createElement('div');box.className='section grid';
+  if(!hiveAccessToken){box.innerHTML='<div class="card">Sign in to add batches, bottles and harvests.</div>';$('#content').prepend(box);return}
+  for(const [kind,title,action,fields] of FORMS){
+    const form=document.createElement('form');form.className='card';
+    form.innerHTML=`<h2>${title}</h2>`+fields.map(([name,label,type])=>`<p><input class="input" name="${name}" aria-label="${label}" placeholder="${label}" type="${type||'text'}" step="any" ${/optional|Moisture/.test(label)?'':'required'}></p>`).join('')+`<button class="btn">${action}</button><div role="status"></div>`;
+    form.onsubmit=e=>{e.preventDefault();save(kind,form)};
+    box.append(form);
+  }
+  $('#content').prepend(box);
+}
+async function save(kind,form){
+  const out=form.querySelector('[role=status]'),button=form.querySelector('button');
+  const data={};
+  for(const i of form.querySelectorAll('input')) if(i.value.trim()) data[i.name]=i.type==='number'?Number(i.value):i.value.trim();
+  if(kind==='harvests'){data.hives=[{hive:data.hive,before:data.before,after:data.after}];delete data.hive;delete data.before;delete data.after}
+  button.disabled=true;out.textContent='Saving…';
+  try{
+    const r=await api('/api/'+kind,{method:'POST',body:JSON.stringify(data)});
+    if(kind==='batches') out.textContent='Saved. Batch ID: '+r.id;
+    else if(kind==='bottles') out.innerHTML=`<p>Token: <b>${esc(r.token)}</b><br>Lid code: <b>${esc(r.code)}</b><br>Note the lid code now. It is shown only once.</p><img src="/api/qr/${encodeURIComponent(r.token)}" alt="Bottle QR code" width="150">`;
+    else out.textContent=r.status+((r.reasons||[]).length?': '+r.reasons.join('; '):'');
+  }catch(e){out.textContent='Not saved: '+e.message}
+  button.disabled=false;
+}
+function drawBatches(){const rows=cache.harvests;const bottles=pickArray(cache.database,['bottles']);shell('Honey Batches',statusLine()+`<div class="card"><div class="section-head"><h2>Harvest records</h2><button class="btn" onclick="render()">Refresh</button></div>${table(rows)}</div><div class="section card"><h2>Traceable bottles</h2>${table(bottles)}<p class="muted">Creating batches and bottles requires an authenticated beekeeper/admin session. This static page will not expose privileged credentials or bypass backend role checks.</p></div>`)}
+function ledger(){const b=cache.blockchain||{};const configured=Boolean(b.configured);shell('Blockchain & Security',statusLine()+`<div class="grid">${card('Blockchain status',configured?'Configured':'Not connected',configured?'Backend reports provider configured':'Sepolia RPC is not configured',configured?'low':'medium')}${card('Network',b.network??'Sepolia (target)','Network')}${card('Chain ID',b.chain_id??'11155111','Expected Sepolia chain ID')}${card('Integrity audit','Available','Independent server-side reconciliation')}</div><div class="section card"><h2>Blockchain connection</h2>${configured?`<div class="success">The backend reports a configured blockchain provider. Confirm contract deployment and transaction writes before treating records as on-chain.</div>`:`<div class="notice"><b>Blockchain is not yet connected.</b><p>The API reports: ${esc(b.reason||'Provider configuration missing')}.</p><p>To enable real Sepolia transactions, the backend needs an RPC URL, deployed contract address, contract ABI and a securely configured signing mechanism. These belong in Azure App Settings/backend configuration, never in this public frontend.</p></div>`}<p class="muted">This frontend does not simulate transactions or claim that database records are blockchain-confirmed.</p><pre class="code">${esc(JSON.stringify(b,null,2))}</pre></div><div class="section card"><h2>Integrity audit</h2><p class="muted">Arithmetic reconciliation is separate from blockchain anchoring. An audit result does not prove that records are on-chain.</p><button class="btn" onclick="runAudit()">Run server integrity audit</button><div id="auditResult" class="section"></div></div>`)}
+async function runAudit(){const el=$('#auditResult');el.textContent='Running audit…';try{const r=await api('/api/integrity/audit');el.innerHTML=`<pre class="code">${esc(JSON.stringify(r,null,2))}</pre>`}catch(e){el.innerHTML=`<div class="notice">${esc(e.message)}. If this endpoint requires authentication, sign in through the authorized admin interface.</div>`}}
+function verify(){drawVerify();$('#token').onchange=e=>showBottle(e.target.value.trim());if(qrToken){$('#token').value=qrToken;showBottle(qrToken)}}
+async function showBottle(token){
+  const out=$('#verifyResult');
+  try{
+    const b=await api('/api/bottles/'+encodeURIComponent(token));
+    out.innerHTML=`<div class="notice"><b>${esc(b.product)}</b><br>Origin: ${esc(b.origin)}<br>Batch: ${esc(b.batch)}<br>Enter the code inside the cap to verify this bottle.</div>`;
+  }catch(e){out.innerHTML=`<div class="notice">${e.message==='not_found'?'This bottle is not registered with HiveTrust.':'Could not load bottle details. Please try again.'}</div>`}
+}
+function drawVerify(){shell('Consumer Verification',statusLine()+`<div class="hero"><div><div class="eyebrow" style="color:#9bc8ad">CONSUMER VIEW</div><h2>Verify your honey.</h2><p>Scan the QR to see basic details. Enter the code inside the cap to see the full record.</p><div class="actions"><input id="token" class="input" placeholder="Bottle token"><input id="code" class="input" placeholder="Lid code"><button class="btn" onclick="lookup()">Verify bottle</button></div></div><div style="font-size:70px">🍯</div></div><div id="verifyResult" class="section"></div><p class="muted">Verification is checked by the Azure backend. Do not share your lid code publicly.</p>`)}
+async function lookup(){
+  const token=$('#token').value.trim(),code=$('#code').value.trim(),out=$('#verifyResult');
+  if(!token){out.innerHTML='<div class="notice">Enter the bottle token.</div>';return}
+  if(!code){await showBottle(token);return}
+  out.textContent='Checking with the server…';
+  try{
+    const r=await api('/api/verify',{method:'POST',body:JSON.stringify({token,code})});
+    if(r.result==='FAILED_CODE'){out.innerHTML='<div class="dangerbox">Wrong code. Check the code inside the cap and try again.</div>';return}
+    const x=r.bottle,batch=r.batch||{},good=r.result==='AUTHENTIC';
+    const rows=[['Product',x.product],['Origin',x.origin],['Batch',x.batch],['Harvest date',x.harvestDate],['Hive',x.hive],['Moisture %',x.moisture],['Batch quantity (kg)',batch.qty],['Apiary location',batch.location],['Quality note',batch.quality],['Times verified',x.scans],['Blockchain transaction',r.blockchain?.tx_hash]];
+    out.innerHTML=`<div class="${good?'success':'notice'}"><h2>${good?'✓ Code matches our record':'⚠ Code matches, but this bottle has been checked many times'}</h2>${rows.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>`<p><b>${k}:</b> ${esc(v)}</p>`).join('')}<p>This confirms the registered record. It is not a lab test of purity.</p></div>`;
+  }catch(e){out.innerHTML=`<div class="dangerbox">${e.message==='too_many_attempts'?'Too many attempts. Try again in 10 minutes.':e.message==='unknown_token'?'This bottle is not registered with HiveTrust.':'Could not verify right now. Please try again.'}</div>`}
+}
+function about(){shell('Research Concept',statusLine()+`<div class="hero"><div><div class="eyebrow" style="color:#9bc8ad">RESEARCH CONCEPT</div><h2>Monitor → Analyze → Predict → Verify → Track</h2><p>HiveTrust AI combines smart hive monitoring, predictive analysis and evidence-based honey provenance.</p></div></div><div class="grid section"><div class="card"><h2>🐝 IoT</h2><p class="muted">Temperature, humidity, weight and bee activity.</p></div><div class="card"><h2>🤖 AI</h2><p class="muted">Hive health, risk and yield prediction. Model outputs must be validated against real field data.</p></div><div class="card"><h2>🍯 Provenance</h2><p class="muted">Connect harvest batches to their source hive.</p></div><div class="card"><h2>🔗 Blockchain</h2><p class="muted">Tamper-evident event history for important records.</p></div></div><div class="section card"><h2>Research novelty</h2><p>Integrating predictive hive intelligence with evidence-based honey provenance: <b>Monitor → Analyze → Predict → Verify → Track.</b></p><div class="code">Hive → Sensors → AI → Risk/Yield Prediction → Harvest → Quality Evidence → Ledger → QR → Consumer</div></div>`)}
+const qr=new URLSearchParams(location.search),qrToken=qr.get('v')||qr.get('verify');
+window.render=render;
+$('#goAdd').onclick=()=>{page='batches';render()};window.lookup=lookup;window.runAudit=runAudit;
+// Preview access: skip authentication. The preview data is generated locally.
+
+
+let sb=null;
+const bar=$('#sessionBar');
+function drawSession(){
+  if(hiveAccessToken){bar.innerHTML='<button class="btn">Sign out</button>';bar.firstChild.onclick=()=>sb.auth.signOut();return}
+  bar.innerHTML='<input class="input" type="email" placeholder="Email" aria-label="Email"> <input class="input" type="password" placeholder="Password" aria-label="Password"> <button class="btn">Sign in</button> <span role="alert"></span>';
+  const [email,password,button,message]=bar.children;
+  button.onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:email.value.trim(),password:password.value});if(error)message.textContent=error.message};
+}
+async function initAuth(){
+  const cfg=await api('/api/auth/config');
+  sb=window.supabase.createClient(cfg.url,cfg.anon_key);
+  hiveAccessToken=(await sb.auth.getSession()).data.session?.access_token||null;
+  drawSession();
+  sb.auth.onAuthStateChange((event,session)=>{const t=session?.access_token||null;const changed=!!t!==!!hiveAccessToken;hiveAccessToken=t;if(changed){drawSession();setTimeout(render,0)}});
+}
+initAuth().catch(()=>{bar.textContent='Sign-in is unavailable right now.'}).then(render).catch(error=>{document.getElementById("content").innerHTML=`<div class="card"><h2>Preview could not load</h2><p>${String(error.message||error)}</p></div>`;});
+
+Object.defineProperty(window,'page',{get:()=>page,set:v=>{page=v}});
+const openVerify=()=>{page='verify';render();go()};
+document.querySelectorAll('a[href="#verify"]').forEach(x=>x.onclick=e=>{e.preventDefault();openVerify()});
+if(want){openVerify();setTimeout(go,300)}
+})();</script>
+</body>
+</html>
