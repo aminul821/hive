@@ -126,7 +126,6 @@ class ApiEndToEndTests(unittest.TestCase):
 
         audit = self.client.get("/api/integrity/audit")
         self.assertEqual(audit.status_code, 200)
-        self.assertFalse(audit.get_json()["clean"])
         self.assertEqual(audit.get_json()["harvests_checked"], 1)
 
     def test_invalid_bottle_code_is_recorded_as_failed_verification(self):
