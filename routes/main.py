@@ -293,19 +293,36 @@ def api_sensor_data():
                     "reading": reading, "prediction": prediction})
 
 
+def _can_read_device(device_id):
+    """Admins may read any device; others only devices on their own gateway."""
+    query = (
+        db.session.query(Device.id)
+        .join(Gateway, Device.gateway == Gateway.id)
+        .filter(Device.id == device_id)
+    )
+    if g.operator["role"] != "admin":
+        query = query.filter(Gateway.owner_id == g.operator["id"])
+    return query.first() is not None
+
+
 @main_bp.get("/api/sensor-data/<device_id>")
+@require_roles("admin", "beekeeper", "viewer")
 def api_sensor_history(device_id):
-    if not store.find_device(device_id):
+    if not _can_read_device(device_id):
         return jsonify({"error": "unknown_device"}), 404
-    limit = min(int(request.args.get("limit", 50)), 500)
+    try:
+        limit = min(max(int(request.args.get("limit", 50)), 1), 500)
+    except ValueError:
+        return jsonify({"error": "invalid_limit"}), 400
     return jsonify({"device_id": device_id,
                     "readings": store.recent_readings(device_id, limit)})
 
 
 @main_bp.get("/api/sensor-data/<device_id>/quality")
+@require_roles("admin", "beekeeper", "viewer")
 def api_sensor_quality(device_id):
     """Screen recent telemetry for data-quality issues, not bee-health events."""
-    if not store.find_device(device_id):
+    if not _can_read_device(device_id):
         return jsonify({"error": "unknown_device"}), 404
     try:
         limit = min(max(int(request.args.get("limit", 200)), 10), 500)
