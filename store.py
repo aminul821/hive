@@ -283,6 +283,9 @@ def stats(owner_id: str | None = None, is_admin: bool = False) -> dict:
         "readings": Reading.query.filter(Reading.device_id.in_([d.id for d in device_q.all()])).count() if gateway_ids else 0,
         "harvests": total_harvests,
         "harvest_mismatches": mismatches,
-        "total_scans": db.session.query(
-            db.func.coalesce(db.func.sum(Bottle.scans), 0)).scalar(),
+        # Scan totals must follow the same tenant boundary as bottle_q.
+        # A global SUM here exposed every operator's aggregate activity.
+        "total_scans": bottle_q.with_entities(
+            db.func.coalesce(db.func.sum(Bottle.scans), 0)
+        ).scalar(),
     }
