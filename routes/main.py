@@ -164,7 +164,14 @@ def api_bottle(token):
     bottle = store.find_bottle(token)
     if not bottle:
         return jsonify({"error": "not_found"}), 404
-    return jsonify(bottle.to_dict())
+    return jsonify(_basic_bottle(bottle))
+
+
+def _basic_bottle(bottle):
+    """What anyone holding the QR may see, before the lid code is checked."""
+    data = bottle.to_dict()
+    return {key: data[key] for key in
+            ("token", "product", "origin", "batch", "harvest", "harvestDate")}
 
 
 @main_bp.post("/api/bottles")
@@ -435,7 +442,10 @@ def api_verify():
         "result": result,
         "session": session_id,
         "note": note,
-        "bottle": bottle.to_dict(),
+        "bottle": (_basic_bottle(bottle) if result == "FAILED_CODE"
+                   else bottle.to_dict()),
+        "batch": (None if result == "FAILED_CODE" or not (batch := store.find_batch(bottle.batch))
+                  else batch.to_dict()),
         "blockchain": blockchain_info,
     })
 

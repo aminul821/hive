@@ -105,9 +105,8 @@ class ApiEndToEndTests(unittest.TestCase):
         })
         self.assertEqual(verify.status_code, 200)
         self.assertEqual(verify.get_json()["result"], "AUTHENTIC")
-        self.assertEqual(
-            self.client.get(f"/api/bottles/{token}").get_json()["scans"], 1
-        )
+        self.assertEqual(verify.get_json()["bottle"]["scans"], 1)
+        self.assertNotIn("scans", public_bottle)
 
     def test_harvest_is_evaluated_server_side_and_audit_reads_saved_data(self):
         response = self.client.post("/api/harvests", headers=self.auth(), json={
