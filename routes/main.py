@@ -29,7 +29,8 @@ import ml_predictor
 import integrity
 from sensor_quality import assess_sensor_quality
 import store
-from auth import require_roles
+from auth import require_identity, require_roles
+from models import UserProfile
 from rate_limit import allow
 from public_url import public_base_url
 from models import db
@@ -463,6 +464,65 @@ def api_list_harvests():
         "harvests": store.list_harvests(owner_id=operator["id"], is_admin=is_admin),
         "mismatch_counts": store.hive_mismatch_counts(owner_id=operator["id"], is_admin=is_admin),
     })
+
+
+@main_bp.post("/api/register-owner")
+@require_identity
+def api_register_owner():
+    """Turn a new signup into a hive owner. This can never grant admin."""
+    meta = g.identity.get("user_metadata") or {}
+    if meta.get("account_type") != "hive_owner":
+        return jsonify({"error": "not_an_owner_signup"}), 403
+    profile = db.session.get(UserProfile, g.identity["id"])
+    if profile is None:
+        profile = UserProfile(user_id=g.identity["id"], role="viewer", is_active=True,
+                              display_name=str(meta.get("display_name", ""))[:120])
+        db.session.add(profile)
+    if not profile.is_active:
+        return jsonify({"error": "account_disabled"}), 403
+    if profile.role == "viewer":
+        profile.role = "beekeeper"
+    db.session.commit()
+    return jsonify({"role": profile.role})
+
+
+@main_bp.get("/api/admin/overview")
+@require_roles("admin")
+def api_admin_overview():
+    users = UserProfile.query.order_by(UserProfile.created_at).all()
+    return jsonify({
+        "users": [{"id": str(u.user_id), "name": u.display_name, "role": u.role,
+                   "active": u.is_active} for u in users],
+        "gateways": [{"id": x.id, "apiary": x.apiary,
+                      "owner_id": str(x.owner_id) if x.owner_id else ""}
+                     for x in Gateway.query.order_by(Gateway.id).all()],
+    })
+
+
+@main_bp.post("/api/admin/users/<user_id>")
+@require_roles("admin")
+def api_admin_set_active(user_id):
+    active = (request.get_json(silent=True) or {}).get("active")
+    profile = db.session.get(UserProfile, user_id)
+    if profile is None or not isinstance(active, bool):
+        return jsonify({"error": "invalid_request"}), 400
+    if profile.role == "admin":
+        return jsonify({"error": "cannot_change_admin"}), 400
+    profile.is_active = active
+    db.session.commit()
+    return jsonify({"ok": True})
+
+
+@main_bp.post("/api/admin/gateways/<gateway_id>")
+@require_roles("admin")
+def api_admin_assign_gateway(gateway_id):
+    owner_id = (request.get_json(silent=True) or {}).get("owner_id") or None
+    gateway = db.session.get(Gateway, gateway_id)
+    if gateway is None or (owner_id and db.session.get(UserProfile, owner_id) is None):
+        return jsonify({"error": "invalid_request"}), 400
+    gateway.owner_id = owner_id
+    db.session.commit()
+    return jsonify({"ok": True})
 
 
 @main_bp.post("/api/harvests")

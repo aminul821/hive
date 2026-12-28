@@ -66,3 +66,22 @@ def require_roles(*roles):
             return view(*args, **kwargs)
         return wrapped
     return decorator
+
+
+def require_identity(view):
+    """A valid Supabase token, with or without a profile (used by owner signup)."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            return jsonify({"error": "authentication_required"}), 401
+        try:
+            g.identity = _supabase_user(token.strip())
+        except RuntimeError:
+            return jsonify({"error": "auth_not_configured"}), 503
+        except ValueError:
+            return jsonify({"error": "invalid_or_expired_token"}), 401
+        if not g.identity.get("id"):
+            return jsonify({"error": "invalid_auth_identity"}), 401
+        return view(*args, **kwargs)
+    return wrapped
