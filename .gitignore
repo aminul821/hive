@@ -9,3 +9,7 @@ data/*.db
 models/*.pkl
 .DS_Store
 realdata/
+
+data/real_hive/
+models/colony_strength.joblib
+models/hive_real_anomaly_model.joblib
