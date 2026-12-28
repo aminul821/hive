@@ -433,13 +433,14 @@ let sb=null;
 const bar=$('#sessionBar');
 function drawSession(){
   if(hiveAccessToken){bar.innerHTML='<button class="btn">Sign out</button>';bar.firstChild.onclick=()=>sb.auth.signOut();return}
-  bar.innerHTML='<input class="input" type="email" placeholder="Email" aria-label="Email"> <input class="input" type="password" placeholder="Password" aria-label="Password"> <button class="btn">Sign in</button> <span role="alert"></span>';
+  bar.innerHTML='<input class="input" type="email" placeholder="Email" aria-label="Email"> <input class="input" type="password" placeholder="Password" aria-label="Password"> <button class="btn">Sign in</button> <span role="alert"></span> <a href="/app">Admin login / New hive owner</a>';
   const [email,password,button,message]=bar.children;
-  button.onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:email.value.trim(),password:password.value});if(error)message.textContent=error.message};
+  button.onclick=async()=>{const {data,error}=await sb.auth.signInWithPassword({email:email.value.trim(),password:password.value});if(error){message.textContent=error.message;return}
+    if(data.user?.user_metadata?.account_type==='hive_owner'){try{await api('/api/register-owner',{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token}})}catch(e){}render()}};
 }
 async function initAuth(){
   const cfg=await api('/api/auth/config');
-  sb=window.supabase.createClient(cfg.url,cfg.anon_key);
+  sb=window.supabase.createClient(cfg.url,cfg.anon_key,{auth:{persistSession:false}});
   hiveAccessToken=(await sb.auth.getSession()).data.session?.access_token||null;
   drawSession();
   sb.auth.onAuthStateChange((event,session)=>{const t=session?.access_token||null;const changed=!!t!==!!hiveAccessToken;hiveAccessToken=t;if(changed){drawSession();setTimeout(render,0)}});

@@ -25,13 +25,13 @@ async function bootstrapAuth() {
     if (!cfgRes.ok) throw new Error('Backend auth configuration unavailable.');
     const cfg = await cfgRes.json();
     if (!cfg.url || !cfg.anon_key) throw new Error('Supabase public configuration is missing on Azure.');
-    hiveSupabase = window.supabase.createClient(cfg.url, cfg.anon_key);
+    hiveSupabase = window.supabase.createClient(cfg.url, cfg.anon_key, {auth: {persistSession: false}});
     const {data:{session}} = await hiveSupabase.auth.getSession();
     if (!session) { showLogin(); return; }
     await acceptHiveSession(session);
   } catch (e) { showLogin(e.message || 'Could not connect to authentication service.'); }
 }
-async function acceptHiveSession(session) {
+async function acceptHiveSession(session, expectedRole) {
   hiveAccessToken = session.access_token;
   const auth = {Authorization:'Bearer '+hiveAccessToken};
   const me = () => nativeFetch('/api/me', {headers:auth,cache:'no-store'});
@@ -48,6 +48,14 @@ async function acceptHiveSession(session) {
     return;
   }
   const data = await res.json();
+  if (expectedRole && data.operator.role !== expectedRole) {
+    hiveAccessToken = null;
+    await hiveSupabase.auth.signOut();
+    showLogin({admin: 'This is an admin account. Use the Admin section.',
+               beekeeper: 'This is a hive owner account. Use the Hive Owner section.'}[data.operator.role]
+              || 'This account does not have access to this section.');
+    return;
+  }
   hiveOperator = data.operator;
   role = {admin:'admin', beekeeper:'owner'}[data.operator.role] || 'consumer';
   page = ROLE_PAGES[role][0];
@@ -67,7 +75,7 @@ async function submitHiveLogin(event) {
   try {
     const {data,error} = await hiveSupabase.auth.signInWithPassword({email,password});
     if (error) throw error;
-    await acceptHiveSession(data.session);
+    await acceptHiveSession(data.session, sectionRole());
   } catch (e) { showLogin(e.message || 'Login failed.'); }
   finally { button.disabled = false; button.textContent = 'Sign in'; }
 }
@@ -707,6 +715,17 @@ function showOfflineBanner(){
 }
 
 let registering = false;
+let loginSection = 'owner';
+const sectionRole = () => loginSection === 'admin' ? 'admin' : 'beekeeper';
+function setSection(section) {
+  loginSection = section;
+  $('#tabAdmin').classList.toggle('secondary', section !== 'admin');
+  $('#tabOwner').classList.toggle('secondary', section !== 'owner');
+  $('#ownerModes').style.display = section === 'owner' ? 'flex' : 'none';
+  $('#loginHeading').textContent = section === 'admin' ? 'Admin sign in' : 'Hive owner sign in';
+  $('#loginForm').reset();
+  authMode(false);
+}
 function authMode(isRegister) {
   registering = isRegister;
   $('#nameRow').hidden = !isRegister;
@@ -729,7 +748,7 @@ async function submitAuth(event) {
       options: {data: {display_name: $('#loginName').value.trim(), account_type: 'hive_owner'}},
     });
     if (error) throw error;
-    if (data.session) await acceptHiveSession(data.session);
+    if (data.session) await acceptHiveSession(data.session, 'beekeeper');
     else { authMode(false); showLogin('Check your email to confirm the account, then sign in.'); }
   } catch (e) { showLogin(e.message || 'Registration failed.'); }
   finally { button.disabled = false; }
