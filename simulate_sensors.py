@@ -37,7 +37,7 @@ def load_keys(path):
         sys.exit(f"{path} is not valid JSON.")
 
 
-def send_reading(base_url, device_id, key):
+def send_reading(base_url, device_id, key, fixed=None):
     payload = {
         "device_id": device_id,
         "temperature": round(random.uniform(34, 37), 1),
@@ -46,6 +46,7 @@ def send_reading(base_url, device_id, key):
         "activity": round(random.uniform(40, 95), 1),
         "battery": round(random.uniform(60, 100), 1),
     }
+    payload.update(fixed or {})
     request = urllib.request.Request(
         f"{base_url}/api/sensor-data",
         data=json.dumps(payload).encode(),
@@ -64,6 +65,24 @@ def send_reading(base_url, device_id, key):
     return False
 
 
+def steady(weight):
+    return {"temperature": round(random.gauss(35, 0.15), 2),
+            "humidity": round(random.gauss(65, 0.8), 2),
+            "weight": round(random.gauss(weight, 0.03), 2)}
+
+
+def demo(base_url, device_id, key):
+    """SIMULATED story: a steady hive, then a sudden 4 kg weight drop."""
+    print("Sending 60 steady SIMULATED readings...")
+    for _ in range(60):
+        if not send_reading(base_url, device_id, key, steady(40)):
+            sys.exit(1)
+    input("Dashboard should say Normal. Press Enter to drop the weight by 4 kg...")
+    if not send_reading(base_url, device_id, key, steady(36)):
+        sys.exit(1)
+    print("Press 'Check again' on the dashboard: it should show a weight alert.")
+
+
 def main():
     load_dotenv()
     parser = argparse.ArgumentParser()
@@ -71,6 +90,7 @@ def main():
     parser.add_argument("--device", action="append", help="device ID (repeatable)")
     parser.add_argument("--keys", default="sim_devices.json")
     parser.add_argument("--loop", action="store_true", help="keep sending every 15 seconds")
+    parser.add_argument("--demo", action="store_true", help="steady data, then a sudden weight drop")
     args = parser.parse_args()
 
     url = urllib.parse.urlparse(args.url)
@@ -82,6 +102,9 @@ def main():
     devices = args.device or list(keys)
     if not devices:
         sys.exit("No devices. Use --device ID, or create sim_devices.json.")
+
+    if args.demo:
+        return demo(args.url.rstrip("/"), devices[0], keys.get(devices[0]) or shared)
 
     while True:
         results = [send_reading(args.url.rstrip("/"), d, keys.get(d) or shared) for d in devices]

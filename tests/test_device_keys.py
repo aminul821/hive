@@ -26,6 +26,16 @@ class DeviceKeyTest(unittest.TestCase):
         return app.test_client().post("/api/sensor-data", headers={"X-Device-Key": key}, json={
             "device_id": device, "temperature": 34, "humidity": 60, "weight": 20, "activity": 1}).status_code
 
+    def test_admin_can_add_a_device_once(self):
+        body = {"device_id": "N" + uuid.uuid4().hex[:8], "hive": "H1",
+                "gateway_id": "G" + uuid.uuid4().hex[:8]}
+        with patch("auth._supabase_user", return_value={"id": self.admin}):
+            client, head = app.test_client(), {"Authorization": "Bearer t"}
+            codes = [client.post("/api/admin/devices", json=b, headers=head).status_code
+                     for b in (body, body, {**body, "device_id": "bad id"})]
+        self.assertEqual(codes, [201, 409, 400])
+        self.assertEqual(app.test_client().post("/api/admin/devices", json=body).status_code, 401)
+
     def admin_post(self, path):
         with patch("auth._supabase_user", return_value={"id": self.admin}):
             return app.test_client().post(path, headers={"Authorization": "Bearer t"})

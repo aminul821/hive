@@ -368,7 +368,28 @@ async function refresh(){
 function nav(){document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.page===page));}
 async function render(){nav();const titles={dashboard:'Dashboard',hives:'Smart Hives',batches:'Honey Batches',ledger:'Blockchain & Security',verify:'Consumer Verification',about:'Research Concept',accounts:'Accounts',gateways:'Assign Gateways',devicekeys:'Device Keys'};$('#title').textContent=titles[page];shell(titles[page],statusLine()+`<div class="card">Loading live data…</div>`);await refresh();try{await({dashboard,hives,batches,ledger,verify,about,accounts,gateways,devicekeys}[page])()}catch(e){shell(titles[page],`<div class="card">Could not load: ${esc(e.message)}</div>`)}}
 document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{page=b.dataset.page;render()});
-function dashboard(){const s=cache.stats||{},db=cache.database||{};const batches=Number(s.batches??arr(db.batches).length??0),bottles=Number(s.bottles??arr(db.bottles).length??0),devices=Number(s.devices??arr(db.devices).length??0),gateways=Number(s.gateways??arr(db.gateways).length??0),readings=Number(s.readings??0),scans=Number(s.total_scans??0);shell('Dashboard',statusLine()+`<div class="hero"><div><div class="eyebrow" style="color:#9bc8ad">SMART BEEKEEPING</div><h2>From hive monitoring to trusted honey.</h2><p>Track your hives, batches and bottles, and check harvest records.</p><div class="actions"><button class="btn" onclick="render()">Refresh live data</button><button class="btn secondary" onclick="page='verify';render()">Verify honey</button></div></div><div style="font-size:72px">🐝</div></div><div class="grid section">${card('Honey batches',batches,'Database records')}${card('Bottles',bottles,'Traceable products')}${card('IoT devices',devices,'Registered devices')}${card('Gateways',gateways,'Registered gateways')}${card('Sensor readings',readings,'Stored readings')}${card('Verification scans',scans,'Recorded scans')}${card('Harvest mismatches',Number(s.harvest_mismatches??0),'Integrity checks',Number(s.harvest_mismatches??0)?'high':'low')}${card('Blockchain',cache.blockchain?.configured?'Configured':'Not configured',cache.blockchain?.reason||'Provider status',cache.blockchain?.configured?'low':'medium')}</div>${hiveAccessToken?`<div class="section card"><h2>${me?.role==='admin'?'All harvests':'My harvests'}</h2>${table(cache.harvests)}</div><div class="section card"><h2>Recent sensor records</h2>${table(cache.sensors.slice(0,10))}</div>`:''}`);}
+function dashboard(){drawDashboard();anomalyCard()}
+async function anomalyCard(){
+  if(!hiveAccessToken)return;
+  const box=document.createElement('div');box.className='section card';
+  box.innerHTML='<h2>Hive alerts (experimental)</h2><p>Each hive is compared with its own recent readings. This is not a disease diagnosis.</p><button class="btn">Check again</button><div></div>';
+  $('#content').prepend(box);
+  const out=box.lastChild;
+  const load=async()=>{
+    out.textContent='Checking…';
+    const ids=arr(cache.database?.devices).map(d=>d.id);
+    const rows=await Promise.all(ids.map(async id=>{
+      let text;
+      try{const r=await api(`/api/sensor-data/${encodeURIComponent(id)}/anomaly`);
+        text=r.anomaly===null?`Learning baseline (${r.history_readings} of 50 readings)`:r.anomaly?`⚠ Alert: sudden change in ${r.signals.join(', ')}`:'✓ Normal';
+      }catch(e){text=e.message==='no_sensor_readings'?'No readings yet':'Could not check'}
+      return `<p><b>${esc(id)}</b>${/^(SIM|TEST)/i.test(id)?' · SIMULATED':''}: ${esc(text)}</p>`;
+    }));
+    out.innerHTML=rows.join('')||'<p>No devices yet.</p>';
+  };
+  box.querySelector('button').onclick=load;load();
+}
+function drawDashboard(){const s=cache.stats||{},db=cache.database||{};const batches=Number(s.batches??arr(db.batches).length??0),bottles=Number(s.bottles??arr(db.bottles).length??0),devices=Number(s.devices??arr(db.devices).length??0),gateways=Number(s.gateways??arr(db.gateways).length??0),readings=Number(s.readings??0),scans=Number(s.total_scans??0);shell('Dashboard',statusLine()+`<div class="hero"><div><div class="eyebrow" style="color:#9bc8ad">SMART BEEKEEPING</div><h2>From hive monitoring to trusted honey.</h2><p>Track your hives, batches and bottles, and check harvest records.</p><div class="actions"><button class="btn" onclick="render()">Refresh live data</button><button class="btn secondary" onclick="page='verify';render()">Verify honey</button></div></div><div style="font-size:72px">🐝</div></div><div class="grid section">${card('Honey batches',batches,'Database records')}${card('Bottles',bottles,'Traceable products')}${card('IoT devices',devices,'Registered devices')}${card('Gateways',gateways,'Registered gateways')}${card('Sensor readings',readings,'Stored readings')}${card('Verification scans',scans,'Recorded scans')}${card('Harvest mismatches',Number(s.harvest_mismatches??0),'Integrity checks',Number(s.harvest_mismatches??0)?'high':'low')}${card('Blockchain',cache.blockchain?.configured?'Configured':'Not configured',cache.blockchain?.reason||'Provider status',cache.blockchain?.configured?'low':'medium')}</div>${hiveAccessToken?`<div class="section card"><h2>${me?.role==='admin'?'All harvests':'My harvests'}</h2>${table(cache.harvests)}</div><div class="section card"><h2>Recent sensor records</h2>${table(cache.sensors.slice(0,10))}</div>`:''}`);}
 function hives(){const rows=cache.devices;const body=rows.length?rows.map(d=>`<tr><td><b>${esc(d.device_id??d.id??'—')}</b></td><td>${esc(d.gateway_id??d.gateway??'—')}</td><td>${esc(d.status??'Registered')}</td><td>${esc(d.last_seen??d.updated_at??'—')}</td></tr>`).join(''):`<tr><td colspan="4" class="muted">No IoT devices are registered yet. Physical hive records are not currently exposed by the backend.</td></tr>`;shell('Smart Hives',statusLine()+`<div class="card"><div class="section-head"><h2>Registered IoT devices</h2><button class="btn" onclick="render()">Refresh</button></div><div class="table-wrap"><table class="table"><thead><tr><th>Device ID</th><th>Gateway</th><th>Status</th><th>Last update</th></tr></thead><tbody>${body}</tbody></table></div><p class="muted">The current backend schema exposes devices and gateways, not a separate physical-hive collection. Devices are not labelled as hives.</p></div><div class="section card"><h2>Recent sensor records</h2>${table(cache.sensors.slice(0,20))}${cache.sensorErrors.length?`<p class="muted">${cache.sensorErrors.length} device history request(s) failed.</p>`:''}</div>`)}
 function table(rows){if(!rows.length)return '<p class="muted">No records available.</p>';const keys=Object.keys(rows[0]).filter(k=>!['id','created_by','user_id'].includes(k)).slice(0,6);return `<div class="table-wrap"><table class="table"><thead><tr>${keys.map(k=>`<th>${esc(k.replaceAll('_',' '))}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,30).map(r=>`<tr>${keys.map(k=>`<td>${esc(typeof r[k]==='object'?JSON.stringify(r[k]):r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
 function batches(){drawBatches();qrLabels();addForms()}
@@ -379,6 +400,12 @@ function qrLabels(){
   box.innerHTML='<h2>QR labels</h2>'+bottles.map(b=>{const t=encodeURIComponent(b.token);return `<p><b>${esc(b.product)}</b> · batch ${esc(b.batch)} · ${esc(b.token)}<br><a class="btn" href="/api/qr/${t}" download="${t}.png">Download QR</a> <button class="btn" data-token="${esc(b.token)}">Print label</button></p>`}).join('');
   box.querySelectorAll('[data-token]').forEach(x=>x.onclick=()=>printLabel(bottles.find(b=>b.token===x.dataset.token)));
   $('#content').append(box);
+}
+function printSticker(b){
+  const w=window.open('','_blank','width=320,height=320');
+  if(!w){alert('Allow pop-ups to print the sticker.');return}
+  w.document.write(`<title>Lid sticker</title><body onload="print()" style="font-family:sans-serif;text-align:center"><p>HiveTrust code</p><h2>${esc(b.code)}</h2><p>Bottle …${esc(b.token.slice(-4))}</p></body>`);
+  w.document.close();
 }
 function printLabel(b){
   const w=window.open('','_blank','width=420,height=560');
@@ -412,7 +439,8 @@ async function save(kind,form){
   try{
     const r=await api('/api/'+kind,{method:'POST',body:JSON.stringify(data)});
     if(kind==='batches') out.textContent='Saved. Batch ID: '+r.id;
-    else if(kind==='bottles') out.innerHTML=`<p>Token: <b>${esc(r.token)}</b><br>Lid code: <b>${esc(r.code)}</b><br>Note the lid code now. It is shown only once.</p><img src="/api/qr/${encodeURIComponent(r.token)}" alt="Bottle QR code" width="150">`;
+    else if(kind==='bottles') out.innerHTML=`<p>Token: <b>${esc(r.token)}</b><br>Lid code: <b>${esc(r.code)}</b><br>Note the lid code now. It is shown only once.</p><img src="/api/qr/${encodeURIComponent(r.token)}" alt="Bottle QR code" width="150"><p><button type="button" class="btn">Print lid sticker</button></p>`;
+    if(kind==='bottles') out.querySelector('button').onclick=()=>printSticker(r);
     else out.textContent=r.status+((r.reasons||[]).length?': '+r.reasons.join('; '):'');
   }catch(e){out.textContent='Not saved: '+e.message}
   button.disabled=false;
@@ -438,7 +466,7 @@ async function lookup(){
     const r=await api('/api/verify',{method:'POST',body:JSON.stringify({token,code})});
     if(r.result==='FAILED_CODE'){out.innerHTML='<div class="dangerbox">Wrong code. Check the code inside the cap and try again.</div>';return}
     const x=r.bottle,batch=r.batch||{},good=r.result==='AUTHENTIC';
-    const rows=[['Product',x.product],['Origin',x.origin],['Batch',x.batch],['Harvest date',x.harvestDate],['Hive',x.hive],['Moisture %',x.moisture],['Batch quantity (kg)',batch.qty],['Apiary location',batch.location],['Quality note',batch.quality],['Times verified',x.scans],['Blockchain transaction',r.blockchain?.tx_hash]];
+    const rows=[['Product',x.product],['Origin',x.origin],['Batch',x.batch],['Harvest date',x.harvestDate],['Hive',x.hive],['Moisture %',x.moisture],['Batch quantity (kg)',batch.qty],['Apiary location',batch.location],['Quality note',batch.quality],['Correct code checks',(x.verificationEvents||[]).filter(e=>e.result!=='FAILED_CODE').length],['Wrong code attempts',(x.verificationEvents||[]).filter(e=>e.result==='FAILED_CODE').length],['Blockchain transaction',r.blockchain?.tx_hash]];
     out.innerHTML=`<div class="${good?'success':'notice'}"><h2>${good?'✓ Code matches our record':'⚠ Code matches, but this bottle has been checked many times'}</h2>${rows.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>`<p><b>${k}:</b> ${esc(v)}</p>`).join('')}<p>This confirms the registered record. It is not a lab test of purity.</p></div>`;
   }catch(e){out.innerHTML=`<div class="dangerbox">${e.message==='too_many_attempts'?'Too many attempts. Try again in 10 minutes.':e.message==='unknown_token'?'This bottle is not registered with HiveTrust.':'Could not verify right now. Please try again.'}</div>`}
 }
@@ -515,7 +543,10 @@ async function gateways(){
 }
 async function devicekeys(){
   const {devices}=await api('/api/admin/devices');
-  shell('Device Keys',`<div id="newKey"></div><div class="card"><h2>Devices</h2><table><tr><th>Device</th><th>Gateway</th><th>Key</th><th></th></tr>${devices.map(d=>`<tr><td>${esc(d.id)}</td><td>${esc(d.gateway||'—')}</td><td>${esc(d.key)}</td><td><button data-key="${esc(d.id)}">${d.key==='active'?'Rotate':'Generate'}</button> <button data-revoke="${esc(d.id)}" ${d.key==='revoked'?'disabled':''}>Revoke</button></td></tr>`).join('')}</table></div>`);
+  shell('Device Keys',`<div id="newKey"></div><form id="addDevice" class="card"><h2>Add device</h2>${[['device_id','Device ID, e.g. HT-001'],['hive','Hive ID'],['gateway_id','Gateway ID, e.g. GW-01'],['apiary','Apiary name (new gateway only)']].map(([n,l])=>`<p><input class="input" name="${n}" placeholder="${l}" aria-label="${l}" ${n==='apiary'?'':'required'}></p>`).join('')}<button class="btn">Add device</button> <span role="status"></span></form><div class="card"><h2>Devices</h2><table><tr><th>Device</th><th>Gateway</th><th>Key</th><th></th></tr>${devices.map(d=>`<tr><td>${esc(d.id)}</td><td>${esc(d.gateway||'—')}</td><td>${esc(d.key)}</td><td><button data-key="${esc(d.id)}">${d.key==='active'?'Rotate':'Generate'}</button> <button data-revoke="${esc(d.id)}" ${d.key==='revoked'?'disabled':''}>Revoke</button></td></tr>`).join('')}</table></div>`);
+  $('#addDevice').onsubmit=async e=>{e.preventDefault();const f=e.target;
+    try{await api('/api/admin/devices',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(f)))});await devicekeys()}
+    catch(err){f.querySelector('[role=status]').textContent='Not added: '+err.message}};
   const act=async(id,action)=>{
     if(!confirm(`${action==='key'?'Issue a new key for':'Revoke'} ${id}? Its current key stops working immediately.`))return;
     try{const r=await api(`/api/admin/devices/${encodeURIComponent(id)}/${action}`,{method:'POST'});await devicekeys();
