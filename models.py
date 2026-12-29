@@ -17,6 +17,7 @@ two concurrent writes silently drop one.
 """
 
 from __future__ import annotations
+import time
 
 from datetime import datetime, timezone
 
@@ -171,6 +172,23 @@ class Gateway(db.Model):
             "lastSeen": self.last_seen,
             "hives": self.hives,
         }
+
+
+class Inspection(db.Model):
+    __tablename__ = "inspections"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    hive = Column(String(20), nullable=False)
+    owner_id = Column(String(36), nullable=False)
+    health = Column(String(10), nullable=False)
+    bee_frames = Column(Float)
+    harvest_kg = Column(Float)
+    notes = Column(String(500))
+    created_at = Column(Float, nullable=False, default=time.time)
+
+    def to_dict(self) -> dict:
+        return {c.name: getattr(self, c.name) for c in self.__table__.columns
+                if c.name != "owner_id"}
 
 
 class RateLimit(db.Model):
