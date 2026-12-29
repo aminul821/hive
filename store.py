@@ -310,6 +310,9 @@ def stats(owner_id: str | None = None, is_admin: bool = False) -> dict:
             _readings_since(d.id, None if is_admin else owner_since(d.id)) for d in device_q.all()),
         "harvests": total_harvests,
         "harvest_mismatches": mismatches,
-        "total_scans": db.session.query(
-            db.func.coalesce(db.func.sum(Bottle.scans), 0)).filter(Bottle.batch.in_(batch_ids)).scalar(),
+        # Scan totals must follow the same tenant boundary as bottle_q.
+        # A global SUM here exposed every operator's aggregate activity.
+        "total_scans": bottle_q.with_entities(
+            db.func.coalesce(db.func.sum(Bottle.scans), 0)
+        ).scalar(),
     }

@@ -15,7 +15,7 @@ os.environ["DATABASE_URL"] = "sqlite://"
 
 from app import create_app
 from auth import _supabase_user as original_supabase_user
-from models import db, UserProfile
+from models import db, UserProfile, Batch, Bottle
 
 
 class ApiEndToEndTests(unittest.TestCase):
@@ -139,6 +139,37 @@ class ApiEndToEndTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["result"], "FAILED_CODE")
+
+    def test_stats_scan_total_is_scoped_to_authenticated_owner(self):
+        own_batch = self.client.post("/api/batches", headers=self.auth(), json={
+            "id": "E2E-OWN-BATCH", "hive": "OWN-HIVE", "qty": 2.0,
+        })
+        self.assertEqual(own_batch.status_code, 201)
+        own_bottle = self.client.post("/api/bottles", headers=self.auth(), json={
+            "batch": "E2E-OWN-BATCH", "hive": "OWN-HIVE",
+        }).get_json()
+
+        other_id = str(uuid4())
+        db.session.add(UserProfile(
+            user_id=other_id, display_name="Other Beekeeper",
+            role="beekeeper", is_active=True,
+        ))
+        db.session.add(Batch(
+            id="E2E-OTHER-BATCH", hive="OTHER-HIVE", qty=5,
+            owner_id=other_id,
+        ))
+        db.session.flush()
+        db.session.add(Bottle(
+            token="HTV-OTHER-TEST", code="OTHER-CODE",
+            batch="E2E-OTHER-BATCH", scans=99,
+        ))
+        own_record = db.session.get(Bottle, own_bottle["token"])
+        own_record.scans = 2
+        db.session.commit()
+
+        stats = self.client.get("/api/stats", headers=self.auth())
+        self.assertEqual(stats.status_code, 200)
+        self.assertEqual(stats.get_json()["total_scans"], 2)
 
     def test_unknown_batch_and_unknown_bottle_return_404(self):
         self.assertEqual(
