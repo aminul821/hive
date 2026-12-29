@@ -172,6 +172,14 @@ class Gateway(db.Model):
         }
 
 
+class DeviceKey(db.Model):
+    __tablename__ = "device_keys"
+
+    device_id = Column(String(30), ForeignKey("devices.id", ondelete="CASCADE"), primary_key=True)
+    key_hash = Column(String(64))          # NULL means revoked
+    updated_at = Column(DateTime(timezone=True))
+
+
 class Device(db.Model):
     __tablename__ = "devices"
 

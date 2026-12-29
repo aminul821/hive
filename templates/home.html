@@ -281,6 +281,9 @@ tick();setInterval(tick,1500);
 <button class="nav" data-page="ledger">🔗 Blockchain & Security</button>
 <button class="nav" data-page="verify">📱 Consumer Verify</button>
 <button class="nav" data-page="about">ℹ️ Research Concept</button>
+<button class="nav" data-page="accounts" hidden>🛡️ Accounts</button>
+<button class="nav" data-page="gateways" hidden>📡 Assign Gateways</button>
+<button class="nav" data-page="devicekeys" hidden>🔑 Device Keys</button>
 </div>
 <div class="side"><b>HiveTrust</b><br><button class="btn" id="goAdd">Add batches, bottles, harvests</button></div>
 </div>
@@ -289,6 +292,22 @@ tick();setInterval(tick,1500);
 <div class="body" id="content"></div>
 </div></div>
 </div>
+<style>
+#l-wrap{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:1rem;background:#140e04d9;backdrop-filter:blur(8px);overflow:auto}#l-wrap[hidden],#l-wrap [hidden]{display:none}
+#l-card{width:min(420px,100%);background:#1d1606;border:1px solid #e9a62c77;border-radius:22px;padding:1.5rem;text-align:center}#l-form{text-align:left}
+#l-wrap h3{font-family:'Baloo 2',sans-serif;font-size:1.5rem}#l-card button{font:inherit;font-weight:700;cursor:pointer;padding:.65rem 1rem;border-radius:99px;border:1px solid #e9a62c77;background:none;color:#fff6dc}
+#l-card button.on,#l-card #l-go{background:#e9a62c;color:#2a1c05}#l-go{width:100%}#l-seg{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:1rem 0}
+#l-form input{padding:.75rem;margin:.3rem 0 .8rem;border-radius:12px;border:1px solid #e9a62c77;background:#fff6dc;color:#2a1c05;font:inherit}#l-msg{color:#ffb4a2;min-height:1.4em}
+</style>
+<div id="l-wrap" hidden><div id="l-card" role="dialog" aria-modal="true" aria-label="Login">
+<h3>🐝 HiveTrust</h3><div id="l-seg"><button type="button" id="l-owner">Hive Owner</button><button type="button" id="l-admin">Admin</button></div>
+<h3 id="l-heading"></h3>
+<form id="l-form"><label id="l-nameRow">Your name<input id="l-name" maxlength="120" autocomplete="name"></label>
+<label>Email<input id="l-email" type="email" required autocomplete="username"></label>
+<label>Password<input id="l-password" type="password" required autocomplete="current-password"></label>
+<button id="l-go"></button></form>
+<button type="button" id="l-swap" style="border:0;color:#ffc75a"></button><p id="l-msg" role="alert"></p>
+<button type="button" id="l-close">Close</button></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>(()=>{
 const want=location.hash==='#verify'||/[?&](v|verify)=/.test(location.search);
@@ -347,9 +366,9 @@ async function refresh(){
   cache.apiStatus=!hiveAccessToken?'Sign in to see your hive data. Bottle verification works without signing in.':failed?`<span style="color:#9a6900">Connected; ${failed} request(s) need attention.</span>`:`<span style="color:#1f7a50">● Live data</span>`;
 }
 function nav(){document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.page===page));}
-async function render(){nav();const titles={dashboard:'Dashboard',hives:'Smart Hives',batches:'Honey Batches',ledger:'Blockchain & Security',verify:'Consumer Verification',about:'Research Concept'};$('#title').textContent=titles[page];shell(titles[page],statusLine()+`<div class="card">Loading live data…</div>`);await refresh();({dashboard,hives,batches,ledger,verify,about}[page])();}
+async function render(){nav();const titles={dashboard:'Dashboard',hives:'Smart Hives',batches:'Honey Batches',ledger:'Blockchain & Security',verify:'Consumer Verification',about:'Research Concept',accounts:'Accounts',gateways:'Assign Gateways',devicekeys:'Device Keys'};$('#title').textContent=titles[page];shell(titles[page],statusLine()+`<div class="card">Loading live data…</div>`);await refresh();try{await({dashboard,hives,batches,ledger,verify,about,accounts,gateways,devicekeys}[page])()}catch(e){shell(titles[page],`<div class="card">Could not load: ${esc(e.message)}</div>`)}}
 document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{page=b.dataset.page;render()});
-function dashboard(){const s=cache.stats||{},db=cache.database||{};const batches=Number(s.batches??arr(db.batches).length??0),bottles=Number(s.bottles??arr(db.bottles).length??0),devices=Number(s.devices??arr(db.devices).length??0),gateways=Number(s.gateways??arr(db.gateways).length??0),readings=Number(s.readings??0),scans=Number(s.total_scans??0);shell('Dashboard',statusLine()+`<div class="hero"><div><div class="eyebrow" style="color:#9bc8ad">SMART BEEKEEPING</div><h2>From hive monitoring to trusted honey.</h2><p>Track your hives, batches and bottles, and check harvest records.</p><div class="actions"><button class="btn" onclick="render()">Refresh live data</button><button class="btn secondary" onclick="page='verify';render()">Verify honey</button></div></div><div style="font-size:72px">🐝</div></div><div class="grid section">${card('Honey batches',batches,'Database records')}${card('Bottles',bottles,'Traceable products')}${card('IoT devices',devices,'Registered devices')}${card('Gateways',gateways,'Registered gateways')}${card('Sensor readings',readings,'Stored readings')}${card('Verification scans',scans,'Recorded scans')}${card('Harvest mismatches',Number(s.harvest_mismatches??0),'Integrity checks',Number(s.harvest_mismatches??0)?'high':'low')}${card('Blockchain',cache.blockchain?.configured?'Configured':'Not configured',cache.blockchain?.reason||'Provider status',cache.blockchain?.configured?'low':'medium')}</div><div class="section card"><h2>System connection</h2><p class="muted">Azure API: currently unavailable</p><p class="muted">Database: preview data only — no live connection</p><p class="muted">Preview only: the figures shown here are illustrative sample values, not production records.</p></div>`);}
+function dashboard(){const s=cache.stats||{},db=cache.database||{};const batches=Number(s.batches??arr(db.batches).length??0),bottles=Number(s.bottles??arr(db.bottles).length??0),devices=Number(s.devices??arr(db.devices).length??0),gateways=Number(s.gateways??arr(db.gateways).length??0),readings=Number(s.readings??0),scans=Number(s.total_scans??0);shell('Dashboard',statusLine()+`<div class="hero"><div><div class="eyebrow" style="color:#9bc8ad">SMART BEEKEEPING</div><h2>From hive monitoring to trusted honey.</h2><p>Track your hives, batches and bottles, and check harvest records.</p><div class="actions"><button class="btn" onclick="render()">Refresh live data</button><button class="btn secondary" onclick="page='verify';render()">Verify honey</button></div></div><div style="font-size:72px">🐝</div></div><div class="grid section">${card('Honey batches',batches,'Database records')}${card('Bottles',bottles,'Traceable products')}${card('IoT devices',devices,'Registered devices')}${card('Gateways',gateways,'Registered gateways')}${card('Sensor readings',readings,'Stored readings')}${card('Verification scans',scans,'Recorded scans')}${card('Harvest mismatches',Number(s.harvest_mismatches??0),'Integrity checks',Number(s.harvest_mismatches??0)?'high':'low')}${card('Blockchain',cache.blockchain?.configured?'Configured':'Not configured',cache.blockchain?.reason||'Provider status',cache.blockchain?.configured?'low':'medium')}</div>${hiveAccessToken?`<div class="section card"><h2>${me?.role==='admin'?'All harvests':'My harvests'}</h2>${table(cache.harvests)}</div><div class="section card"><h2>Recent sensor records</h2>${table(cache.sensors.slice(0,10))}</div>`:''}`);}
 function hives(){const rows=cache.devices;const body=rows.length?rows.map(d=>`<tr><td><b>${esc(d.device_id??d.id??'—')}</b></td><td>${esc(d.gateway_id??d.gateway??'—')}</td><td>${esc(d.status??'Registered')}</td><td>${esc(d.last_seen??d.updated_at??'—')}</td></tr>`).join(''):`<tr><td colspan="4" class="muted">No IoT devices are registered yet. Physical hive records are not currently exposed by the backend.</td></tr>`;shell('Smart Hives',statusLine()+`<div class="card"><div class="section-head"><h2>Registered IoT devices</h2><button class="btn" onclick="render()">Refresh</button></div><div class="table-wrap"><table class="table"><thead><tr><th>Device ID</th><th>Gateway</th><th>Status</th><th>Last update</th></tr></thead><tbody>${body}</tbody></table></div><p class="muted">The current backend schema exposes devices and gateways, not a separate physical-hive collection. Devices are not labelled as hives.</p></div><div class="section card"><h2>Recent sensor records</h2>${table(cache.sensors.slice(0,20))}${cache.sensorErrors.length?`<p class="muted">${cache.sensorErrors.length} device history request(s) failed.</p>`:''}</div>`)}
 function table(rows){if(!rows.length)return '<p class="muted">No records available.</p>';const keys=Object.keys(rows[0]).filter(k=>!['id','created_by','user_id'].includes(k)).slice(0,6);return `<div class="table-wrap"><table class="table"><thead><tr>${keys.map(k=>`<th>${esc(k.replaceAll('_',' '))}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,30).map(r=>`<tr>${keys.map(k=>`<td>${esc(typeof r[k]==='object'?JSON.stringify(r[k]):r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
 function batches(){drawBatches();qrLabels();addForms()}
@@ -429,23 +448,91 @@ $('#goAdd').onclick=()=>{page='batches';render()};window.lookup=lookup;window.ru
 // Preview access: skip authentication. The preview data is generated locally.
 
 
-let sb=null;
-const bar=$('#sessionBar');
+let sb=null, me=null, section='owner', registering=false;
+const bar=$('#sessionBar'), wrap=$('#l-wrap');
+function mode(sec,reg){
+  section=sec;registering=reg&&sec==='owner';
+  $('#l-owner').className=sec==='owner'?'on':'';$('#l-admin').className=sec==='admin'?'on':'';
+  $('#l-heading').textContent=sec==='admin'?'Admin login':registering?'Create owner account':'Hive owner login';
+  $('#l-nameRow').hidden=!registering;$('#l-name').required=registering;$('#l-password').minLength=registering?8:0;
+  $('#l-go').textContent=registering?'Create account':'Sign in';
+  $('#l-swap').hidden=sec==='admin';$('#l-swap').textContent=registering?'Already have an account? Sign in':'New hive owner? Create account';
+  $('#l-msg').textContent='';
+}
+$('#l-owner').onclick=()=>mode('owner',false);$('#l-admin').onclick=()=>mode('admin',false);
+$('#l-swap').onclick=()=>mode('owner',!registering);$('#l-close').onclick=()=>wrap.hidden=true;
 function drawSession(){
-  if(hiveAccessToken){bar.innerHTML='<button class="btn">Sign out</button>';bar.firstChild.onclick=()=>sb.auth.signOut();return}
-  bar.innerHTML='<input class="input" type="email" placeholder="Email" aria-label="Email"> <input class="input" type="password" placeholder="Password" aria-label="Password"> <button class="btn">Sign in</button> <span role="alert"></span> <a href="/app">Admin login / New hive owner</a>';
-  const [email,password,button,message]=bar.children;
-  button.onclick=async()=>{const {data,error}=await sb.auth.signInWithPassword({email:email.value.trim(),password:password.value});if(error){message.textContent=error.message;return}
-    if(data.user?.user_metadata?.account_type==='hive_owner'){try{await api('/api/register-owner',{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token}})}catch(e){}render()}};
+  if(me){bar.innerHTML=`<b>${esc(me.display_name||'Signed in')} · ${me.role==='admin'?'Admin':'Hive Owner'}</b> <button class="btn">Sign out</button>`;
+    bar.querySelector('button').onclick=async()=>{await sb.auth.signOut();location.href='/'};}
+  else{bar.innerHTML='<button class="btn">Login / Register</button>';bar.firstChild.onclick=()=>{mode('owner',false);wrap.hidden=false}}
+  document.querySelectorAll('[data-page=accounts],[data-page=gateways],[data-page=devicekeys]').forEach(b=>b.hidden=me?.role!=='admin');
+}
+async function enter(session,expected){
+  hiveAccessToken=session.access_token;
+  const wants=session.user?.user_metadata?.account_type==='hive_owner';
+  const get=()=>api('/api/me').then(d=>d.operator).catch(e=>{if(e.message==='profile_not_provisioned'||/forbidden|profile|role/.test(e.message))return null;throw e});
+  let op=await get();
+  if(wants&&(!op||op.role==='viewer')){await api('/api/register-owner',{method:'POST'});op=await get()}
+  if(!op||!['admin','beekeeper'].includes(op.role)||(expected&&op.role!==expected)){
+    hiveAccessToken=null;await sb.auth.signOut();
+    throw new Error(op?.role==='admin'?'This is an admin account. Choose Admin.':op?.role==='beekeeper'?'This is a hive owner account. Choose Hive Owner.':'This account has no access yet. Ask an admin.');
+  }
+  me=op;wrap.hidden=true;drawSession();page='dashboard';await render();go();
+}
+$('#l-form').onsubmit=async e=>{
+  e.preventDefault();const button=$('#l-go'),msg=$('#l-msg'),email=$('#l-email').value.trim(),password=$('#l-password').value;
+  button.disabled=true;msg.textContent='';
+  try{
+    if(!sb)throw new Error('Sign-in is unavailable right now.');
+    if(registering){
+      const {data,error}=await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+'/app',data:{display_name:$('#l-name').value.trim(),account_type:'hive_owner'}}});
+      if(error)throw error;
+      if(data.session)await enter(data.session,'beekeeper');
+      else{const known=data.user?.identities&&!data.user.identities.length;mode('owner',false);msg.textContent=known?'This email is already registered. Sign in.':'Account created. Confirm from your email, then sign in.'}
+    }else{
+      const {data,error}=await sb.auth.signInWithPassword({email,password});
+      if(error)throw error;
+      await enter(data.session,section==='admin'?'admin':'beekeeper');
+    }
+  }catch(err){msg.textContent=err.message}
+  button.disabled=false;
+};
+async function adminData(){
+  const {users,gateways}=await api('/api/admin/overview');
+  const save=async(url,body)=>{try{await api(url,{method:'POST',body:JSON.stringify(body)});await render()}catch(e){alert('Not saved: '+e.message)}};
+  return {users,gateways,save};
+}
+async function accounts(){
+  const {users,save}=await adminData();
+  shell('Accounts',`<div class="card"><h2>All accounts</h2><table><tr><th>Name</th><th>Role</th><th>Status</th><th></th></tr>${users.map(u=>`<tr><td>${esc(u.name||u.id)}</td><td>${esc(u.role)}</td><td>${u.active?'Active':'Disabled'}</td><td>${u.role==='admin'?'':`<button data-id="${esc(u.id)}" data-to="${!u.active}">${u.active?'Disable':'Enable'}</button>`}</td></tr>`).join('')}</table></div>`);
+  document.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>save('/api/admin/users/'+encodeURIComponent(b.dataset.id),{active:b.dataset.to==='true'}));
+}
+async function gateways(){
+  const {users,gateways:list,save}=await adminData();const owners=users.filter(u=>u.role==='beekeeper');
+  shell('Assign Gateways',`<div class="card"><h2>Gateways</h2>${list.map(g=>`<p>${esc(g.id)} · ${esc(g.apiary)} <select data-g="${esc(g.id)}"><option value="">Unassigned</option>${owners.map(o=>`<option value="${esc(o.id)}" ${o.id===g.owner_id?'selected':''}>${esc(o.name||o.id)}</option>`).join('')}</select></p>`).join('')||'<p>No gateways yet.</p>'}</div>`);
+  document.querySelectorAll('[data-g]').forEach(x=>x.onchange=()=>save('/api/admin/gateways/'+encodeURIComponent(x.dataset.g),{owner_id:x.value}));
+}
+async function devicekeys(){
+  const {devices}=await api('/api/admin/devices');
+  shell('Device Keys',`<div id="newKey"></div><div class="card"><h2>Devices</h2><table><tr><th>Device</th><th>Gateway</th><th>Key</th><th></th></tr>${devices.map(d=>`<tr><td>${esc(d.id)}</td><td>${esc(d.gateway||'—')}</td><td>${esc(d.key)}</td><td><button data-key="${esc(d.id)}">${d.key==='active'?'Rotate':'Generate'}</button> <button data-revoke="${esc(d.id)}" ${d.key==='revoked'?'disabled':''}>Revoke</button></td></tr>`).join('')}</table></div>`);
+  const act=async(id,action)=>{
+    if(!confirm(`${action==='key'?'Issue a new key for':'Revoke'} ${id}? Its current key stops working immediately.`))return;
+    try{const r=await api(`/api/admin/devices/${encodeURIComponent(id)}/${action}`,{method:'POST'});await devicekeys();
+      if(r.key)$('#newKey').innerHTML=`<div class="notice">New key for <b>${esc(id)}</b> (shown only once):<pre>${esc(r.key)}</pre></div>`;
+    }catch(e){alert('Failed: '+e.message)}
+  };
+  document.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>act(b.dataset.key,'key'));
+  document.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=()=>act(b.dataset.revoke,'revoke'));
 }
 async function initAuth(){
+  drawSession();
   const cfg=await api('/api/auth/config');
   sb=window.supabase.createClient(cfg.url,cfg.anon_key,{auth:{persistSession:false}});
-  hiveAccessToken=(await sb.auth.getSession()).data.session?.access_token||null;
-  drawSession();
-  sb.auth.onAuthStateChange((event,session)=>{const t=session?.access_token||null;const changed=!!t!==!!hiveAccessToken;hiveAccessToken=t;if(changed){drawSession();setTimeout(render,0)}});
+  const {data}=await sb.auth.getSession();  // present only after an email confirmation link
+  if(data.session)await enter(data.session);
+  else if(location.pathname==='/app'){mode('owner',false);wrap.hidden=false}
 }
-initAuth().catch(()=>{bar.textContent='Sign-in is unavailable right now.'}).then(render).catch(error=>{document.getElementById("content").innerHTML=`<div class="card"><h2>Preview could not load</h2><p>${String(error.message||error)}</p></div>`;});
+render().then(initAuth).catch(e=>{mode('owner',false);$('#l-msg').textContent=e.message;wrap.hidden=location.pathname!=='/app'});
 
 Object.defineProperty(window,'page',{get:()=>page,set:v=>{page=v}});
 const openVerify=()=>{page='verify';render();go()};
