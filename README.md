@@ -1,202 +1,623 @@
-# 🍯 HiveTrust
 
-**Honey traceability that checks whether a record *could* be true.**
+# 🍯 HiveTrust AI
+
+**Honey traceability that checks whether a harvest record could be true.**
 
 Smart India Hackathon 2026 · Problem Statement SIH26021 · Ministry of MSME · Team HexaDevelopers
 
-![Status](https://img.shields.io/badge/status-working%20prototype-orange) ![Python](https://img.shields.io/badge/Python-3.12-blue) ![Tests](https://img.shields.io/badge/tests-53%20unit%20%2B%2052%20smoke-green)
+![Status](https://img.shields.io/badge/status-working%20prototype-orange)
+![Python](https://img.shields.io/badge/Python-3.12-blue)
+![CI](https://img.shields.io/github/actions/workflow/status/aminul821/hive/ci.yml?branch=main&label=CI)
 
-> **Status:** a working prototype, not a production system. Sensor data is simulated, no hive is instrumented and no revenue has been earned. See [Limitations](#limitations).
+> **Project status:** Working software prototype. Sensor readings are currently simulated. Physical hive hardware integration and field validation are still pending. This project is not a certified honey-purity testing system.
 
-## The problem
+---
 
-In December 2020 the Centre for Science and Environment reported that 10 of 13 honey brands it tested failed tests for sugar syrup, and that some spiked samples passed the tests required in India.
+## 1. The Problem
 
-## The idea
+Honey adulteration and unreliable supply-chain records make it difficult for consumers to establish the origin and authenticity of honey.
 
-Instead of only testing the product, HiveTrust checks the harvest event:
+Traditional traceability systems often depend on manually entered information. If the original information is incorrect, storing it digitally or on a blockchain does not automatically make it trustworthy.
 
-- Honey taken from a hive should match the weight that hive lost.
-- More honey should not be recorded than was extracted.
+HiveTrust addresses this problem by connecting hive monitoring, harvest integrity checks, bottle-level verification and blockchain-backed records.
 
-This catches inconsistent records. It does not prove purity, and it cannot catch a set of false numbers that agree with each other.
+## 2. Our Solution
 
-## Features
+HiveTrust AI is a smart beekeeping and honey traceability platform designed to connect the journey of honey from the hive to the consumer.
 
-### Harvest integrity engine
-The server computes every verdict; a `status` sent by the client is ignored. A record is flagged when:
+The system combines:
 
-- recorded weight differs from extracted weight beyond tolerance (0.5 kg or 5%)
-- more was extracted than the hive's weight drop supports
-- extraction falls more than 25% short of the drop
-- the hive weight change is physically inconsistent
-- moisture is above 20%
+- IoT-based hive monitoring.
+- Harvest weight consistency validation.
+- AI-assisted sensor anomaly screening.
+- Honey batch and bottle traceability.
+- Two-stage bottle verification.
+- Blockchain fingerprint anchoring.
 
-A separate **integrity audit** looks across many records and batches.
+The central idea is simple:
 
-### Bottles and consumer verification
-- Each bottle has a public QR token and a separate lid code, shown only once at creation.
-- Scanning the QR shows basic details. The lid code unlocks the full record.
-- Repeated use of a valid code is flagged as a possible clone.
-- Attempts are limited to 5 per bottle per 10 minutes and 60 per minute overall, stored in the database (fixed windows).
-- Owners can download or print QR labels.
+**The amount of honey recorded as harvested should be consistent with the amount of honey extracted and the corresponding change in hive weight.**
 
-### Accounts and roles
-| Role | How you get it | Access |
-|---|---|---|
-| Consumer | No account needed | Bottle verification |
-| Hive Owner (`beekeeper`) | "New hive owner? Create account" | Own gateways, batches, bottles, harvests, QR labels |
-| Admin | Set in the database | All data, plus Accounts, Assign Gateways and Device Keys |
+This helps identify inconsistent records before they become part of a consumer-facing product history.
 
-- Login is a popup on the home page. `/app` opens it directly.
-- The session is not stored: reloading the page signs you out.
-- Registration is open to anyone. An admin can disable an account.
+It does not independently prove honey purity or eliminate the possibility of deliberately fabricated but internally consistent data.
 
-### Account isolation
-- Owners see only their own batches, bottles, harvests and gateways. Batch details require login.
-- A hive registered to another owner's gateway cannot be used in a batch, bottle or harvest. Unregistered hive IDs are not restricted.
-- After a gateway is reassigned, the new owner sees only newer readings. Admins keep the full history. Batches and harvests stay with their creator.
-- Gateways can be assigned only to active hive owners.
-
-### Sensor ingestion and device keys
-- Endpoint for temperature, humidity, weight and activity readings.
-- Admins can generate, rotate and revoke a key per device. Only its hash is stored.
-- A device without its own key still accepts the shared `DEVICE_INGEST_KEY`.
-
-### Analytics (API only unless noted)
-- **Risk and yield prediction:** RandomForest trained on synthetic data (`/api/predict`). Run `train_model.py` first.
-- **Anomaly screening:** compares a hive's latest reading with its own last 3 days. Experimental; needs enough history.
-- **Sensor data quality:** flags gaps and suspicious telemetry.
-
-None of these is a disease diagnosis, and the current home page does not display them.
-
-### Ledger
-- `HoneyLedger.sol` stores SHA-256 fingerprints on Ethereum Sepolia, not the records themselves.
-- Harvest records and bottle verifications are anchored when blockchain settings are configured. If a write fails, the app still works.
-- Only approved writer wallets can add records. Contracts deployed before this change have no access control.
-
-## Architecture
+## 3. System Architecture
 
 ```mermaid
-flowchart LR
-    C[Consumer scans QR] --> A[Flask API on Azure]
-    K[Beekeeper / admin browser] --> A
-    E[ESP32 hive node or simulator] -->|per-device key| A
-    K -->|sign in| S[(Supabase Auth)]
-    A --> D[(Supabase Postgres)]
-    A -->|record hashes| L[Ethereum Sepolia]
+flowchart TD
+    A[Smart Beehive] --> B[ESP32 / IoT Sensors]
+    B --> C[Sensor Data Ingestion]
+    C --> D[HiveTrust Flask Backend]
+
+    D --> E[Supabase PostgreSQL]
+    D --> F[AI Anomaly Screening]
+    D --> G[Harvest Integrity Engine]
+
+    G --> H[Harvest Records]
+    H --> I[Honey Batch Registration]
+    I --> J[Bottle Registration]
+
+    J --> K[Public QR Token]
+    J --> L[Hidden Lid Code]
+
+    K --> M[Consumer Verification]
+    L --> M
+
+    M --> N[Detailed Honey Passport]
+    M --> O[Verification Event]
+
+    O --> P[Ethereum Sepolia]
+    H --> P
 ```
 
-## Quick start
+### Technology flow
+
+1. Sensors collect hive readings.
+2. The backend receives authenticated device data.
+3. Sensor readings are stored in PostgreSQL.
+4. Anomaly screening compares readings against the hive's recent history.
+5. Harvest records are evaluated for physical and numerical consistency.
+6. Honey batches and bottles are registered.
+7. Each bottle receives a public QR token and a separate hidden lid code.
+8. Verification events can be anchored to Ethereum Sepolia.
+
+## 4. Core Features
+
+### 4.1 Harvest Integrity Engine
+
+The backend evaluates harvest records instead of trusting a status supplied by the frontend.
+
+It checks:
+
+- Difference between recorded and extracted honey weight.
+- Whether extraction exceeds the supported hive weight drop.
+- Extraction significantly below the recorded weight drop.
+- Physically inconsistent hive weight changes.
+- Moisture values above the configured 20% threshold.
+- Inconsistencies across multiple harvest records and batches.
+
+The system uses configurable tolerances, including a 0.5 kg or 5% weight difference threshold.
+
+An integrity audit can examine records across multiple harvests and batches.
+
+### 4.2 Two-Stage Bottle Verification
+
+Each bottle has two separate credentials.
+
+| Credential | Purpose |
+|---|---|
+| Public QR token | Allows anyone to access basic product information |
+| Hidden lid code | Unlocks detailed bottle and honey provenance information |
+
+**Public QR verification**
+
+Consumers can view basic information such as:
+
+- Product name.
+- Origin.
+- Batch information.
+- Harvest information.
+
+**Hidden lid-code verification**
+
+After entering the code inside the bottle cap, consumers can access the detailed honey record.
+
+Security measures:
+
+- Lid codes are generated during bottle registration.
+- The original code is displayed only once at creation.
+- Lid codes are stored as salted password hashes.
+- Hidden codes are excluded from normal database and public API responses.
+- Repeated successful verification attempts can trigger a possible-clone warning.
+- Verification attempts are rate-limited.
+
+The current rate limits are:
+
+- 5 attempts per bottle per 10 minutes.
+- 60 attempts globally per minute.
+
+Repeated use is treated as a warning signal, not definitive proof of counterfeiting.
+
+### 4.3 Bottle Labels
+
+The system supports:
+
+- Public QR label generation.
+- QR label printing.
+- Separate hidden lid-code sticker printing.
+- Bottle identification using its public token.
+
+The hidden lid code must be securely transferred to the physical inside-lid sticker and must not be published in public source code or API responses.
+
+### 4.4 Smart Device Management
+
+Administrators can manage registered IoT devices through the Device Keys interface.
+
+Available operations:
+
+- Register a new device.
+- Associate a device with a hive and gateway.
+- Generate a device-specific authentication key.
+- Rotate an existing key.
+- Revoke a device key.
+
+Security:
+
+- Each device can use its own authentication key.
+- Only the hash of an issued device key is stored.
+- Rotating a key immediately invalidates the old key.
+- Revoked device keys cannot authenticate.
+- The shared device key is restricted in production unless explicitly enabled for migration.
+
+The backend exposes an administrative device-registration endpoint:
+
+```http
+POST /api/admin/devices
+```
+
+Device ingestion uses:
+
+```http
+POST /api/sensor-data
+```
+
+### 4.5 Hive Monitoring and Anomaly Screening
+
+The dashboard includes an experimental Hive Alerts section.
+
+It compares a device's recent sensor readings against its own historical readings.
+
+The system can identify unusual changes in:
+
+- Temperature.
+- Humidity.
+- Hive weight.
+
+The anomaly screening feature requires sufficient historical data to establish a baseline.
+
+It is designed to highlight readings that deserve inspection, not to diagnose bee diseases or identify their physical causes.
+
+### 4.6 Sensor Data Quality
+
+The platform includes sensor data quality checks to identify:
+
+- Missing or irregular readings.
+- Suspicious telemetry values.
+- Potentially inconsistent sensor measurements.
+
+These checks help distinguish potential hive changes from unreliable sensor data.
+
+### 4.7 AI-Based Prediction
+
+HiveTrust includes machine-learning components for risk and yield prediction.
+
+Current implementation:
+
+- RandomForest classification.
+- RandomForest regression.
+- Synthetic training data.
+- Experimental sensor anomaly screening.
+
+The synthetic generator was calibrated using published *Apis mellifera* readings.
+
+Model outputs are experimental and should not be interpreted as validated field predictions.
+
+### 4.8 Blockchain Traceability
+
+HiveTrust uses an Ethereum smart contract to anchor SHA-256 fingerprints.
+
+The blockchain stores fingerprints rather than complete honey records.
+
+The implementation includes:
+
+- Solidity smart contract.
+- Ethereum Sepolia testnet integration.
+- Record fingerprint generation.
+- Approved writer-wallet access.
+- Transaction hash recording.
+
+Blockchain anchoring helps demonstrate that an anchored record has not subsequently been altered.
+
+It cannot prove that the original information was true.
+
+If blockchain writing fails, the application is designed to continue operating without making verification dependent on a successful transaction.
+
+## 5. User Roles and Access Control
+
+| Role | Permissions |
+|---|---|
+| Consumer | Public QR and bottle verification |
+| Beekeeper | Own batches, bottles, harvests, gateways and associated device information |
+| Admin | Administrative access, account management, device registration and key management |
+
+### Account security
+
+- Authentication is integrated with Supabase Auth.
+- Roles are resolved and checked by the backend.
+- Beekeepers are isolated from other owners' records.
+- Administrative endpoints require admin authorization.
+- Gateway ownership controls access to associated sensor information.
+- Disabled accounts cannot use protected application functionality.
+
+## 6. Database and Storage
+
+HiveTrust uses PostgreSQL through Supabase for persistent application data.
+
+Important database entities include:
+
+- User profiles.
+- Honey batches.
+- Bottles.
+- Verification events.
+- Gateways.
+- IoT devices.
+- Device keys.
+- Sensor readings.
+- Harvest records.
+- Hive inspections.
+
+The storage layer uses SQLAlchemy for database operations.
+
+SQLite is used for local testing.
+
+Private bottle credentials and device authentication secrets are not returned through ordinary public database serialization.
+
+## 7. Demo Mode
+
+The repository includes a guided sensor simulation mode for demonstrations.
+
+The demo can:
+
+1. Send simulated stable sensor readings.
+2. Establish a baseline for a registered test device.
+3. Introduce a simulated hive-weight drop.
+4. Allow the dashboard to display an anomaly alert.
+
+Example:
 
 ```bash
-git clone https://github.com/aminul821/hive
+python simulate_sensors.py --demo --device SIM-001
+```
+
+Before running:
+
+- Register the test device through the Device Keys interface.
+- Assign its gateway to an owner.
+- Generate its device-specific key.
+- Configure `sim_devices.json` locally with the device ID and key.
+- Never commit the device key file to GitHub.
+
+Use a fresh test device when repeating the demonstration if previous readings affect its baseline.
+
+**Important:** These are simulated readings, not measurements collected from a physical beehive.
+
+See [`docs/DEMO.md`](docs/DEMO.md) for the demonstration sequence.
+
+## 8. Technology Stack
+
+| Component | Technology |
+|---|---|
+| Backend | Python, Flask |
+| ORM | SQLAlchemy |
+| Database | PostgreSQL, Supabase |
+| Authentication | Supabase Auth |
+| Machine Learning | scikit-learn |
+| Data Processing | Pandas, NumPy |
+| Blockchain | Ethereum Sepolia |
+| Smart Contract | Solidity |
+| Blockchain Integration | web3.py |
+| QR Generation | Python QRCode |
+| IoT Controller (planned) | ESP32 |
+| Hardware Integration (planned) | Sensors, load cell and gateway |
+
+## 9. Repository Setup
+
+### Prerequisites
+
+- Python 3.12 recommended.
+- Git.
+- PostgreSQL or a local SQLite database.
+- Supabase project for authentication and hosted database functionality.
+- Optional Sepolia RPC endpoint and funded testnet wallet for blockchain integration.
+
+### Installation
+
+```bash
+git clone https://github.com/aminul821/hive.git
+
 cd hive
-python3 -m venv venv && source venv/bin/activate
+
+python3 -m venv venv
+```
+
+Activate the virtual environment.
+
+**Linux / macOS**
+
+```bash
+source venv/bin/activate
+```
+
+**Windows PowerShell**
+
+```powershell
+venv\Scripts\Activate.ps1
+```
+
+Install dependencies:
+
+```bash
 pip install -r requirements.txt
+```
+
+Create the environment file:
+
+```bash
 cp env.example .env
-python smoke_test.py       # uses a temporary database
-python migrate_to_db.py    # creates schema, imports seed data
-python train_model.py      # optional: prediction models
+```
+
+On Windows, you can use:
+
+```powershell
+Copy-Item env.example .env
+```
+
+Configure the required environment variables before starting the application.
+
+### Local execution
+
+```bash
 python app.py
 ```
 
-Open http://localhost:5000
+Open:
 
-### Configuration (`.env`)
-| Variable | Purpose |
+```text
+http://localhost:5000
+```
+
+### Configuration
+
+| Environment variable | Purpose |
 |---|---|
-| `FLASK_ENV=development` | Needed to run `python app.py` locally |
-| `HIVETRUST_SECRET_KEY` | App secret |
-| `DATABASE_URL` | Supabase Postgres (session pooler, port 5432). Unset uses local SQLite |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Required for login |
-| `DEVICE_INGEST_KEY` | Shared key for devices without their own |
-| `PUBLIC_BASE_URL` | Address placed in QR codes |
-| `INFURA_SEPOLIA_URL`, `HONEYCHAIN_PRIVATE_KEY`, `HONEYLEDGER_CONTRACT_ADDRESS` | Optional blockchain |
+| `FLASK_ENV` | Application environment |
+| `HIVETRUST_SECRET_KEY` | Flask application secret |
+| `DATABASE_URL` | Database connection URL |
+| `SUPABASE_URL` | Supabase project URL |
+| `SUPABASE_ANON_KEY` | Public Supabase authentication key |
+| `DEVICE_INGEST_KEY` | Optional shared device key for migration or development |
+| `ALLOW_SHARED_DEVICE_KEY` | Explicit production opt-in for shared-key compatibility |
+| `PUBLIC_BASE_URL` | Public base URL used in QR links |
+| `INFURA_SEPOLIA_URL` | Sepolia RPC endpoint |
+| `HONEYCHAIN_PRIVATE_KEY` | Backend blockchain writer wallet |
+| `HONEYLEDGER_CONTRACT_ADDRESS` | Deployed smart contract address |
 
-### Supabase setup
-1. Run the SQL files in `migrations/` (001 to 004) in order in the SQL Editor.
-2. Allow new sign-ups, and add your `/app` address to the Redirect URLs.
-3. Create your admin user under Authentication, then run:
+Never commit `.env`, private keys, generated device keys or other credentials.
+
+## 10. Supabase Setup
+
+1. Create a Supabase project.
+2. Configure the project URL and anon key.
+3. Apply the SQL migration files in the `migrations/` directory in the required order.
+4. Enable the required authentication signup functionality.
+5. Configure the application redirect URL.
+6. Create the initial administrative account.
+7. Assign its admin role securely through the database.
+
+Example administrative role assignment:
 
 ```sql
-update public.user_profiles set role = 'admin'
-where user_id = (select id from auth.users where email = 'admin@example.com');
-```
-It should report one updated row.
-
-See [`MIGRATION.md`](MIGRATION.md) for database details. Use HTTPS in production.
-
-### Smart contract deployment
-1. Compile `HoneyLedger.sol` in Remix (Solidity 0.8.20 or later) and note the compiler and optimizer settings.
-2. Deploy to Sepolia from an owner wallet.
-3. If the backend uses a different wallet, call `setWriter(<backend address>, true)`.
-4. Verify the source on Etherscan with the same settings.
-5. Put the new address in `HONEYLEDGER_CONTRACT_ADDRESS` and restart.
-
-Records on an earlier contract are not copied.
-
-### Send a test reading
-```bash
-curl -X POST http://localhost:5000/api/sensor-data \
-  -H "Content-Type: application/json" -H "X-Device-Key: YOUR_DEVICE_KEY" \
-  -d '{"device_id":"YOUR_DEVICE_ID","temperature":34,"humidity":60,"weight":40,"activity":1}'
+UPDATE public.user_profiles
+SET role = 'admin'
+WHERE user_id = (
+    SELECT id
+    FROM auth.users
+    WHERE email = 'admin@example.com'
+);
 ```
 
-## API
+Replace the example email with the actual administrator account.
+
+See [`MIGRATION.md`](MIGRATION.md) for database migration details.
+
+## 11. Smart Contract Deployment
+
+The project includes `HoneyLedger.sol`.
+
+To deploy:
+
+1. Open the contract in Remix.
+2. Compile using Solidity 0.8.20 or later.
+3. Deploy to Ethereum Sepolia using the owner wallet.
+4. Configure the backend writer wallet as an approved writer using `setWriter`.
+5. Verify the deployed contract source using matching compiler settings.
+6. Configure the deployed address and RPC endpoint in `.env`.
+
+Example:
+
+```solidity
+setWriter(backendWalletAddress, true);
+```
+
+Do not expose the backend private key.
+
+The contract stores record fingerprints. Full application records remain in the database.
+
+## 12. API Overview
 
 | Endpoint | Access |
 |---|---|
-| `GET /api/health`, `GET /api/blockchain/status` | Public |
-| `GET /api/bottles/<token>`, `GET /api/qr/<token>`, `POST /api/verify` | Public |
-| `POST /api/harvests/evaluate`, `POST /api/predict` | Public, nothing saved |
-| `POST /api/sensor-data` | Device key |
-| `GET /api/me`, `/api/database`, `/api/stats` | Login |
-| `GET /api/batches/<id>`, `GET /api/harvests`, `GET /api/integrity/audit` | Login, own data |
-| `GET /api/sensor-data/<id>` (also `/quality`, `/anomaly`) | Login, own devices |
-| `POST /api/batches`, `/api/bottles`, `/api/harvests` | Owner or admin |
+| `GET /api/health` | Public |
+| `GET /api/blockchain/status` | Public |
+| `GET /api/bottles/<token>` | Public |
+| `GET /api/qr/<token>` | Public |
+| `POST /api/verify` | Public, rate-limited |
+| `POST /api/harvests/evaluate` | Public evaluation |
+| `POST /api/predict` | Public prediction |
+| `POST /api/sensor-data` | Device authentication |
+| `GET /api/me` | Authenticated |
+| `GET /api/database` | Authenticated |
+| `GET /api/stats` | Authenticated |
+| `GET /api/batches/<id>` | Authenticated, owner or admin |
+| `GET /api/harvests` | Authenticated |
+| `GET /api/integrity/audit` | Authenticated |
+| `GET /api/sensor-data/<id>` | Authenticated, authorized device owner or admin |
+| `GET /api/sensor-data/<id>/quality` | Authenticated |
+| `GET /api/sensor-data/<id>/anomaly` | Authenticated |
+| `POST /api/batches` | Beekeeper or admin |
+| `POST /api/bottles` | Beekeeper or admin |
+| `POST /api/harvests` | Beekeeper or admin |
+| `POST /api/admin/devices` | Admin |
+| `/api/admin/devices/<id>/key` | Admin |
+| `/api/admin/devices/<id>/revoke` | Admin |
 | `/api/admin/...` | Admin |
 
-## Tests
+## 13. Testing and CI
+
+The repository includes automated tests and an application smoke-test suite.
+
+Run the tests locally:
+
 ```bash
-(export DATABASE_URL=sqlite:////tmp/hive-test.db HIVETRUST_SECRET_KEY=test FLASK_ENV=development
- python -m unittest discover -s tests && python smoke_test.py)
+export DATABASE_URL=sqlite:////tmp/hive-test.db
+export HIVETRUST_SECRET_KEY=test
+export FLASK_ENV=development
+
+python -m unittest discover -s tests
+python smoke_test.py
 ```
-CI runs both on pull requests. The tests use SQLite, not Postgres, and do not exercise a live Supabase login or a live blockchain.
 
-## Data and model results
+For Windows PowerShell:
 
-Figures in this section are the team's earlier reported results. The tests above do not reproduce them.
+```powershell
+$env:DATABASE_URL="sqlite:///hive-test.db"
+$env:HIVETRUST_SECRET_KEY="test"
+$env:FLASK_ENV="development"
 
-- The synthetic generator was calibrated against 7,066 *Apis mellifera* readings ([Zenodo 20399470](https://zenodo.org/records/20399470), CC-BY-4.0).
-- Accuracy on held-out **synthetic** data went from 82.75% to 86.00%. This is not field accuracy.
-- Research on the [MSPB 2.0 dataset](https://zenodo.org/records/21499431) is in progress (`train_colony_strength.py`). No validated result is claimed.
-- No model has been validated on Indian hives or *Apis cerana indica*.
+python -m unittest discover -s tests
+python smoke_test.py
+```
 
-More: [`docs/REAL_DATA_AI.md`](docs/REAL_DATA_AI.md), [`docs/REAL_DATA_AI_V2.md`](docs/REAL_DATA_AI_V2.md), [`docs/SENSOR_QUALITY_CHECKS.md`](docs/SENSOR_QUALITY_CHECKS.md).
+GitHub Actions runs the automated test workflow.
 
-## Limitations
+The latest checked workflow completed successfully.
 
-- Sensors are simulated. The repository contains no hardware firmware; ESP32, load cell and LoRa are the intended design.
-- `simulate_sensors.py` reads the device list without logging in, so it currently fails against the protected API.
-- There is no screen or API for registering new gateways or devices; they come from seed data or the database.
-- The older dashboard files (`templates/index.html`, `static/js/app.js`) are no longer served.
-- A blockchain shows a record was not changed after anchoring, not that it was true when written.
-- The lid code cannot prove the jar was not refilled after opening.
-- No external security audit has been done.
+**Testing scope and limitations:**
 
-## Business estimate (assumptions, not results)
+- Automated tests use SQLite.
+- Tests do not establish compatibility with every live PostgreSQL deployment.
+- Live Supabase authentication is not fully covered by the local test suite.
+- Live Ethereum Sepolia transactions are not guaranteed by local tests.
+- Hardware sensor behaviour requires separate physical testing.
 
-For a 50-hive cooperative the team estimates about ₹56,000 a year in net gain. This assumes 18 kg per hive per year, a ₹100/kg price uplift for verified honey and a node cost that has not been proven in the field.
+## 14. Research and Model Limitations
 
-## Stack
+The synthetic data generator was calibrated against 7,066 *Apis mellifera* readings.
 
-Flask · SQLAlchemy · PostgreSQL (Supabase) · Supabase Auth · scikit-learn · Solidity · web3.py · Three.js
+Reference dataset:
 
-## Licence
+[Zenodo – Dataset 20399470](https://zenodo.org/records/20399470)
 
-No licence has been chosen yet and there is no `LICENSE` file. Please ask the authors before reusing the code. (`HoneyLedger.sol` carries an MIT identifier in its header.) Third-party datasets and libraries keep their own terms.
+Previously reported model accuracy on held-out synthetic data increased from 82.75% to 86.00%.
 
-## References
+These figures are not real-world field accuracy.
 
-Centre for Science and Environment, honey adulteration study (December 2020). Sector and research notes are in the team's references; validation datasets are linked above.
+Research using the [MSPB 2.0 dataset](https://zenodo.org/records/21499431) is ongoing.
+
+No validated prediction accuracy is claimed for Indian beehives or *Apis cerana indica*.
+
+Related research documentation:
+
+- [`docs/REAL_DATA_AI.md`](docs/REAL_DATA_AI.md)
+- [`docs/REAL_DATA_AI_V2.md`](docs/REAL_DATA_AI_V2.md)
+- [`docs/SENSOR_QUALITY_CHECKS.md`](docs/SENSOR_QUALITY_CHECKS.md)
+
+## 15. Current Limitations and Future Development
+
+### Current limitations
+
+- Physical hive sensors have not yet been integrated.
+- Sensor readings used in demonstrations are simulated.
+- No external security audit has been completed.
+- AI models require real-world validation.
+- Blockchain anchoring cannot establish the truth of the original data.
+- A hidden lid code cannot independently prove that a bottle was not refilled after opening.
+- The application is not a laboratory honey-purity testing system.
+
+### Future development
+
+- ESP32-based physical hive monitoring.
+- Load-cell integration for hive weight measurements.
+- Temperature and humidity sensor integration.
+- LoRa-based communication between hive nodes and gateways.
+- Solar-powered sensor nodes.
+- Real-world dataset collection.
+- AI model validation using field data.
+- Improved device provisioning and hardware lifecycle management.
+- Field trials with beekeepers and honey producers.
+
+## 16. Business Potential
+
+The team has explored a preliminary economic model for a 50-hive cooperative.
+
+An estimated annual net gain of approximately ₹56,000 was calculated using assumptions about:
+
+- Honey production per hive.
+- Potential price uplift for traceable honey.
+- Monitoring and node costs.
+
+This is a theoretical estimate, not demonstrated revenue or a validated commercial result.
+
+A field study is required to establish actual costs, benefits and adoption potential.
+
+## 17. Team
+
+**Team HexaDevelopers**
+
+Smart India Hackathon 2026
+
+Project: HiveTrust AI – HoneyChain
+
+Problem Statement: SIH26021
+
+## 18. Licence
+
+No repository-wide licence has been selected yet, and the repository does not currently contain a `LICENSE` file.
+
+Please contact the authors before reusing or redistributing the project.
+
+Third-party libraries, datasets and components remain subject to their respective licences.
+
+## 19. References
+
+- Centre for Science and Environment – Honey adulteration study, December 2020.
+- [Apis mellifera reference dataset – Zenodo](https://zenodo.org/records/20399470).
+- [MSPB 2.0 dataset – Zenodo](https://zenodo.org/records/21499431).
+- Ethereum Sepolia test network documentation.
+- Supabase documentation.
+- scikit-learn documentation.
+
+---
+
+**HiveTrust AI — From the hive to the consumer, building a more transparent honey supply chain.** 🐝
