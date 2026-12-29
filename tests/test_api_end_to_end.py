@@ -83,7 +83,7 @@ class ApiEndToEndTests(unittest.TestCase):
         })
         self.assertEqual(batch_response.status_code, 201)
         self.assertEqual(
-            self.client.get("/api/batches/E2E-BATCH-001").status_code, 200
+            self.client.get("/api/batches/E2E-BATCH-001", headers=self.auth()).status_code, 200
         )
 
         bottle_response = self.client.post("/api/bottles", headers=self.auth(), json={
@@ -173,7 +173,7 @@ class ApiEndToEndTests(unittest.TestCase):
 
     def test_unknown_batch_and_unknown_bottle_return_404(self):
         self.assertEqual(
-            self.client.get("/api/batches/DOES-NOT-EXIST").status_code, 404
+            self.client.get("/api/batches/DOES-NOT-EXIST", headers=self.auth()).status_code, 404
         )
         response = self.client.post("/api/bottles", headers=self.auth(), json={
             "batch": "DOES-NOT-EXIST", "hive": "E2E-H001",

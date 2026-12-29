@@ -232,9 +232,9 @@ def run():
               r.get_json()["status"] == "MISMATCH",
               str(r.get_json().get("status")))
 
-        r = client.get("/api/batches/HC-SMOKE-001")
+        r = client.get("/api/batches/HC-SMOKE-001", headers=headers)
         check("/api/batches/<id> responds 200", r.status_code == 200)
-        r = client.get("/api/batches/DOES-NOT-EXIST")
+        r = client.get("/api/batches/DOES-NOT-EXIST", headers=headers)
         check("unknown batch returns 404", r.status_code == 404)
 
 

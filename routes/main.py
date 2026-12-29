@@ -65,6 +65,7 @@ def api_sensor_anomaly(device_id):
     rows = (
         Reading.query
         .filter_by(device_id=device_id)
+        .filter(Reading.created_at >= (_since(device_id) or datetime.min))
         .order_by(Reading.created_at.desc())
         .limit(1000)
         .all()
@@ -188,6 +189,8 @@ def api_create_bottle():
         return jsonify({"error": "unknown_batch"}), 404
     if g.operator["role"] != "admin" and batch.owner_id != g.operator["id"]:
         return jsonify({"error": "forbidden"}), 403
+    if _not_your_hive(payload.get("hive")):
+        return jsonify({"error": "forbidden"}), 403
 
     try:
         bottle = store.create_bottle(payload)
@@ -214,6 +217,8 @@ def api_create_batch():
 
     if store.find_batch(batch_id):
         return jsonify({"error": "batch_id_exists"}), 409
+    if _not_your_hive(payload.get("hive")):
+        return jsonify({"error": "forbidden"}), 403
 
     try:
         batch = store.create_batch({**payload, "id": batch_id}, owner_id=g.operator["id"])
@@ -226,9 +231,11 @@ def api_create_batch():
 
 
 @main_bp.get("/api/batches/<batch_id>")
+@require_roles("admin", "beekeeper", "viewer")
 def api_get_batch(batch_id):
     batch = store.find_batch(batch_id)
-    if not batch:
+    # Same answer for "missing" and "not yours", so ids cannot be probed.
+    if not batch or (g.operator["role"] != "admin" and batch.owner_id != g.operator["id"]):
         return jsonify({"error": "not_found"}), 404
     return jsonify(batch.to_dict())
 
@@ -309,6 +316,15 @@ def api_sensor_data():
                     "reading": reading, "prediction": prediction})
 
 
+def _since(device_id):
+    return None if g.operator["role"] == "admin" else store.owner_since(device_id)
+
+
+def _not_your_hive(*hives):
+    return g.operator["role"] != "admin" and any(
+        store.hive_owned_by_other(h, g.operator["id"]) for h in hives)
+
+
 def _can_read_device(device_id):
     """Admins may read any device; others only devices on their own gateway."""
     query = (
@@ -331,7 +347,7 @@ def api_sensor_history(device_id):
     except ValueError:
         return jsonify({"error": "invalid_limit"}), 400
     return jsonify({"device_id": device_id,
-                    "readings": store.recent_readings(device_id, limit)})
+                    "readings": store.recent_readings(device_id, limit, _since(device_id))})
 
 
 @main_bp.get("/api/sensor-data/<device_id>/quality")
@@ -345,7 +361,7 @@ def api_sensor_quality(device_id):
     except (TypeError, ValueError):
         return jsonify({"error": "invalid_limit"}), 400
 
-    readings = store.recent_readings(device_id, limit)
+    readings = store.recent_readings(device_id, limit, _since(device_id))
     if not readings:
         return jsonify({"device_id": device_id, "assessed": 0,
                         "flagged": 0, "flag_counts": {}, "readings": []})
@@ -542,6 +558,12 @@ def api_admin_assign_gateway(gateway_id):
     gateway = db.session.get(Gateway, gateway_id)
     if gateway is None or (owner_id and db.session.get(UserProfile, owner_id) is None):
         return jsonify({"error": "invalid_request"}), 400
+    if owner_id:
+        profile = db.session.get(UserProfile, owner_id)
+        if profile.role != "beekeeper" or not profile.is_active:
+            return jsonify({"error": "not_an_active_owner"}), 400
+    if str(gateway.owner_id or "") != str(owner_id or ""):
+        gateway.owner_since = datetime.now(timezone.utc).replace(tzinfo=None)
     gateway.owner_id = owner_id
     db.session.commit()
     return jsonify({"ok": True})
@@ -581,6 +603,8 @@ def api_create_harvest():
         }), 400
 
     payload["drop"] = evidence["drop_kg"]
+    if _not_your_hive(*[h.get("hive") for h in hives]):
+        return jsonify({"error": "forbidden"}), 403
 
     tx_hash = None
     blockchain_info = None

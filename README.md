@@ -312,8 +312,7 @@ Stated plainly, because they are the questions worth asking.
   telemetry — not on labelled Indian hive data, which is not publicly
   available.
 - **The contract is on Sepolia testnet.** Real chain, test currency.
-- **Roles are not authenticated** and write endpoints are not
-  access-controlled. Both are required before any real deployment.
+- **Authentication is partial.** Write and dashboard routes require a Supabase login and a role. Bottle, batch, QR and verification routes are public, sensor ingestion uses one shared device key, and hive ownership is not checked when records are created.
 - **A blockchain proves a record was not altered after anchoring. It
   does not prove the record was true when written.** A beekeeper who
   records a false harvest weight produces a perfectly honest hash of a
@@ -420,7 +419,7 @@ The following are planned improvements, not promises of completed functionality:
 - Compare sensor-derived estimates with beekeeper inspections and measured outcomes.
 
 **Security and production readiness**
-- Add authenticated roles and authorization to write endpoints.
+- Add per-device keys and hive ownership checks.
 - Protect device credentials and rotate secrets.
 - Add input validation, audit logging, backup and recovery procedures.
 - Review smart-contract deployment, key management and transaction costs before any production-chain use.
@@ -436,3 +435,60 @@ The following are planned improvements, not promises of completed functionality:
 - Measure usability, operational cost and willingness to pay before setting commercial pricing.
 - Do not claim commercial validation, production readiness or verified fraud prevention until demonstrated in field pilots.
 
+
+## Login, roles and device keys
+
+### Roles
+| Role | How you get it | Access |
+|---|---|---|
+| Hive Owner (`beekeeper`) | "New hive owner? Create account" on the home page | Own gateways, batches, bottles, harvests and QR labels |
+| Admin | Set in the database (below) | All data, plus Accounts, Assign Gateways and Device Keys |
+
+Registration is open: anyone can create an owner account. An admin can disable it under **Accounts**.
+
+Login is on the home page (`/`, or `/app`, which opens the login box). The session is not stored, so reloading the page signs you out.
+
+### Setup
+1. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DATABASE_URL` and `HIVETRUST_SECRET_KEY` in `.env` (see `env.example`). For local runs also set `FLASK_ENV=development`.
+2. Run the SQL files in `migrations/` in number order in the Supabase SQL Editor, if not already applied.
+3. In Supabase Authentication: allow new sign-ups, and add your `/app` address (for example `http://localhost:5000/app`) to the Redirect URLs.
+4. Run `python app.py` and open http://localhost:5000
+
+### First admin
+Create the user in Supabase Authentication, then run:
+
+```sql
+update public.user_profiles set role = 'admin'
+where user_id = (select id from auth.users where email = 'admin@example.com');
+```
+It should report one updated row.
+
+### Device keys
+- **Admin → Device Keys → Generate** creates a key for one device. It is shown only once; the database keeps only its hash.
+- The device sends it in the `X-Device-Key` header. It works only for that device.
+- **Rotate** replaces the key and **Revoke** blocks the device. Both take effect at once.
+- Devices without their own key still accept the shared `DEVICE_INGEST_KEY`. Remove that variable after every device has its own key.
+- Apply `migrations/003_device_keys.sql` before running this version. Use HTTPS in production.
+
+```bash
+curl -X POST http://localhost:5000/api/sensor-data \
+  -H "Content-Type: application/json" -H "X-Device-Key: YOUR_DEVICE_KEY" \
+  -d '{"device_id":"YOUR_DEVICE_ID","temperature":34,"humidity":60,"weight":40,"activity":1}'
+```
+
+### Tests
+The temporary database keeps tests away from Supabase:
+
+```bash
+(export DATABASE_URL=sqlite:////tmp/hive-test.db HIVETRUST_SECRET_KEY=test FLASK_ENV=development
+ python -m unittest discover -s tests && python smoke_test.py)
+```
+
+## Rate limiting and account isolation
+- Bottle verification limits (5 per bottle per 10 minutes, 60 per minute overall) are stored in the database, so they survive restarts and apply across workers. They use fixed windows.
+- Owners see only their own batches, bottles, harvests and gateways. Batch details require login.
+- A hive registered to another owner's gateway cannot be used in a batch, bottle or harvest.
+- When a gateway is reassigned, the new owner sees only readings from that moment. The old owner loses access to the device; admins keep the full history. Batches and harvests stay with whoever created them.
+- Gateways can be assigned only to active hive owners.
+- Apply `migrations/004_rate_limits_and_owner_since.sql` before running this version.
+- Cross-account checks: `tests/test_cross_account.py`.
