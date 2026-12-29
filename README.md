@@ -75,6 +75,18 @@ None of these is a disease diagnosis, and the current home page does not display
 - Harvest records and bottle verifications are anchored when blockchain settings are configured. If a write fails, the app still works.
 - Only approved writer wallets can add records. Contracts deployed before this change have no access control.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    C[Consumer scans QR] --> A[Flask API on Azure]
+    K[Beekeeper / admin browser] --> A
+    E[ESP32 hive node or simulator] -->|per-device key| A
+    K -->|sign in| S[(Supabase Auth)]
+    A --> D[(Supabase Postgres)]
+    A -->|record hashes| L[Ethereum Sepolia]
+```
+
 ## Quick start
 
 ```bash
