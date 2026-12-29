@@ -257,8 +257,7 @@ with no Supabase account.
 ├── train_model.py            # calibrated synthetic generator
 ├── validate_against_real.py  # validates against real hive telemetry
 ├── smoke_test.py             # 44 tests
-├── contracts/
-│   └── HoneyLedger.sol       # the deployed contract
+├── HoneyLedger.sol           # access-controlled ledger contract
 ├── routes/main.py            # API
 └── static/js/app.js          # frontend
 ```
@@ -312,7 +311,7 @@ Stated plainly, because they are the questions worth asking.
   telemetry — not on labelled Indian hive data, which is not publicly
   available.
 - **The contract is on Sepolia testnet.** Real chain, test currency.
-- **Authentication is partial.** Write and dashboard routes require a Supabase login and a role. Bottle, batch, QR and verification routes are public, sensor ingestion uses one shared device key, and hive ownership is not checked when records are created.
+- **Access control is new.** Dashboard and write routes need a Supabase login and a role, and devices can have their own keys. Devices not yet migrated still use the shared key, and public QR and verification routes remain open by design.
 - **A blockchain proves a record was not altered after anchoring. It
   does not prove the record was true when written.** A beekeeper who
   records a false harvest weight produces a perfectly honest hash of a
@@ -492,3 +491,14 @@ The temporary database keeps tests away from Supabase:
 - Gateways can be assigned only to active hive owners.
 - Apply `migrations/004_rate_limits_and_owner_since.sql` before running this version.
 - Cross-account checks: `tests/test_cross_account.py`.
+
+## Smart contract deployment
+`HoneyLedger.sol` accepts records only from approved writer wallets. The address deployed earlier has no access control, so deploy this version again:
+
+1. In Remix, compile `HoneyLedger.sol` (Solidity 0.8.20 or later) and note the exact compiler and optimizer settings.
+2. Deploy to Sepolia from an owner wallet.
+3. Call `setWriter(<backend wallet address>, true)` if the backend uses a different wallet (recommended).
+4. Verify the source on Etherscan with the same settings.
+5. Set `HONEYLEDGER_CONTRACT_ADDRESS` to the new address and restart the app.
+
+Records on the old contract stay there; they are not copied. Keep its address on file.
