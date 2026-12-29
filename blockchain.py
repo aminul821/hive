@@ -11,6 +11,7 @@ import os
 import json
 import hashlib
 import logging
+import threading
 
 from web3 import Web3
 
@@ -110,6 +111,9 @@ def hash_payload(data: dict) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+_send_lock = threading.Lock()
+
+
 def add_record(record_type: str, data: dict) -> dict:
     """
     Anchor an event and wait for a successful mined receipt.
@@ -131,16 +135,24 @@ def add_record(record_type: str, data: dict) -> dict:
     # The RPC may report an unusually low testnet gas price. Keep a modest
     # floor so transactions are not submitted with effectively zero priority.
     gas_price = max(_w3.eth.gas_price, MIN_GAS_PRICE_WEI)
-    tx = function.build_transaction({
-        "from": _account.address,
-        "nonce": _w3.eth.get_transaction_count(_account.address, "pending"),
-        "gas": gas_limit,
-        "gasPrice": gas_price,
-        "chainId": SEPOLIA_CHAIN_ID,
-    })
-
-    signed = _w3.eth.account.sign_transaction(tx, private_key=PRIVATE_KEY)
-    tx_hash = _w3.eth.send_raw_transaction(signed.raw_transaction)
+    # Reading the nonce and submitting must not interleave between threads.
+    # Another process can still take it, so a nonce clash is retried once.
+    with _send_lock:
+        for attempt in (1, 2):
+            tx = function.build_transaction({
+                "from": _account.address,
+                "nonce": _w3.eth.get_transaction_count(_account.address, "pending"),
+                "gas": gas_limit,
+                "gasPrice": gas_price,
+                "chainId": SEPOLIA_CHAIN_ID,
+            })
+            signed = _w3.eth.account.sign_transaction(tx, private_key=PRIVATE_KEY)
+            try:
+                tx_hash = _w3.eth.send_raw_transaction(signed.raw_transaction)
+                break
+            except Exception as exc:
+                if attempt == 2 or "nonce" not in str(exc).lower():
+                    raise
     tx_hash_hex = tx_hash.hex()
     logger.info("Submitted blockchain record: type=%s tx=%s", record_type, tx_hash_hex)
 

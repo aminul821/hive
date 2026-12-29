@@ -17,6 +17,9 @@ two concurrent writes silently drop one.
 """
 
 from __future__ import annotations
+
+import hmac
+from werkzeug.security import check_password_hash, generate_password_hash
 import time
 
 from datetime import datetime, timezone
@@ -69,7 +72,7 @@ class Bottle(db.Model):
     __tablename__ = "bottles"
 
     token = Column(String(40), primary_key=True)     # public QR token
-    code = Column(String(20))                        # PRIVATE lid code
+    code = Column(String(255))                       # salted hash of the lid code
     batch = Column(String(40), ForeignKey("batches.id"))
     harvest = Column(String(40))
     hive = Column(String(20))
@@ -86,6 +89,17 @@ class Bottle(db.Model):
         "VerificationEvent", back_populates="bottle",
         cascade="all, delete-orphan", order_by="VerificationEvent.id",
     )
+
+    def set_code(self, plain: str):
+        self.code = generate_password_hash(plain)
+        self.plain_code = plain  # in memory only, to show once at creation
+
+    def code_matches(self, supplied: str) -> bool:
+        stored = self.code or ""
+        if stored.startswith("scrypt:"):
+            return check_password_hash(stored, supplied)
+        # Rows written before hashing; hash_lid_codes.py converts them.
+        return bool(stored) and hmac.compare_digest(stored.upper().encode(), supplied.encode())
 
     def to_dict(self, include_code: bool = False) -> dict:
         """
@@ -110,7 +124,7 @@ class Bottle(db.Model):
             "verificationEvents": [e.to_dict() for e in self.events],
         }
         if include_code:
-            data["code"] = self.code
+            data["code"] = getattr(self, "plain_code", None)
         return data
 
 

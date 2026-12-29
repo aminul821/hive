@@ -17,7 +17,8 @@ class DeviceKeyTest(unittest.TestCase):
             db.session.add_all([Device(id=self.a), Device(id=self.b),
                                 UserProfile(user_id=self.admin, role="admin")])
             db.session.commit()
-        env = patch.dict(os.environ, {"DEVICE_INGEST_KEY": "shared", "FLASK_ENV": "production"})
+        env = patch.dict(os.environ, {"DEVICE_INGEST_KEY": "shared", "FLASK_ENV": "production",
+                                      "ALLOW_SHARED_DEVICE_KEY": "true"})
         env.start()
         self.addCleanup(env.stop)
 

@@ -458,7 +458,7 @@ def api_verify():
 
     session_id = "S-" + uuid4().hex[:8].upper()
 
-    if code != (bottle.code or "").upper():
+    if not bottle.code_matches(code):
         result, note = "FAILED_CODE", "Incorrect hidden code"
     else:
         recent = bottle.events[-5:]
@@ -468,7 +468,7 @@ def api_verify():
             or (bottle.scans or 0) >= 4
         )
         result = "POSSIBLE_CLONE" if suspicious else "AUTHENTIC"
-        note = ("Repeated credential use flagged" if suspicious
+        note = ("Code used repeatedly; possible copy, needs a check" if suspicious
                 else "Valid physical credential")
 
     # Anchor to Sepolia first so the tx hash is stored with the event
