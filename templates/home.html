@@ -283,6 +283,7 @@ tick();setInterval(tick,1500);
 <button class="nav" data-page="about">ℹ️ Research Concept</button>
 <button class="nav" data-page="accounts" hidden>🛡️ Accounts</button>
 <button class="nav" data-page="gateways" hidden>📡 Assign Gateways</button>
+<button class="nav" data-page="devicekeys" hidden>🔑 Device Keys</button>
 </div>
 <div class="side"><b>HiveTrust</b><br><button class="btn" id="goAdd">Add batches, bottles, harvests</button></div>
 </div>
@@ -365,7 +366,7 @@ async function refresh(){
   cache.apiStatus=!hiveAccessToken?'Sign in to see your hive data. Bottle verification works without signing in.':failed?`<span style="color:#9a6900">Connected; ${failed} request(s) need attention.</span>`:`<span style="color:#1f7a50">● Live data</span>`;
 }
 function nav(){document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.page===page));}
-async function render(){nav();const titles={dashboard:'Dashboard',hives:'Smart Hives',batches:'Honey Batches',ledger:'Blockchain & Security',verify:'Consumer Verification',about:'Research Concept',accounts:'Accounts',gateways:'Assign Gateways'};$('#title').textContent=titles[page];shell(titles[page],statusLine()+`<div class="card">Loading live data…</div>`);await refresh();try{await({dashboard,hives,batches,ledger,verify,about,accounts,gateways}[page])()}catch(e){shell(titles[page],`<div class="card">Could not load: ${esc(e.message)}</div>`)}}
+async function render(){nav();const titles={dashboard:'Dashboard',hives:'Smart Hives',batches:'Honey Batches',ledger:'Blockchain & Security',verify:'Consumer Verification',about:'Research Concept',accounts:'Accounts',gateways:'Assign Gateways',devicekeys:'Device Keys'};$('#title').textContent=titles[page];shell(titles[page],statusLine()+`<div class="card">Loading live data…</div>`);await refresh();try{await({dashboard,hives,batches,ledger,verify,about,accounts,gateways,devicekeys}[page])()}catch(e){shell(titles[page],`<div class="card">Could not load: ${esc(e.message)}</div>`)}}
 document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{page=b.dataset.page;render()});
 function dashboard(){const s=cache.stats||{},db=cache.database||{};const batches=Number(s.batches??arr(db.batches).length??0),bottles=Number(s.bottles??arr(db.bottles).length??0),devices=Number(s.devices??arr(db.devices).length??0),gateways=Number(s.gateways??arr(db.gateways).length??0),readings=Number(s.readings??0),scans=Number(s.total_scans??0);shell('Dashboard',statusLine()+`<div class="hero"><div><div class="eyebrow" style="color:#9bc8ad">SMART BEEKEEPING</div><h2>From hive monitoring to trusted honey.</h2><p>Track your hives, batches and bottles, and check harvest records.</p><div class="actions"><button class="btn" onclick="render()">Refresh live data</button><button class="btn secondary" onclick="page='verify';render()">Verify honey</button></div></div><div style="font-size:72px">🐝</div></div><div class="grid section">${card('Honey batches',batches,'Database records')}${card('Bottles',bottles,'Traceable products')}${card('IoT devices',devices,'Registered devices')}${card('Gateways',gateways,'Registered gateways')}${card('Sensor readings',readings,'Stored readings')}${card('Verification scans',scans,'Recorded scans')}${card('Harvest mismatches',Number(s.harvest_mismatches??0),'Integrity checks',Number(s.harvest_mismatches??0)?'high':'low')}${card('Blockchain',cache.blockchain?.configured?'Configured':'Not configured',cache.blockchain?.reason||'Provider status',cache.blockchain?.configured?'low':'medium')}</div>${hiveAccessToken?`<div class="section card"><h2>${me?.role==='admin'?'All harvests':'My harvests'}</h2>${table(cache.harvests)}</div><div class="section card"><h2>Recent sensor records</h2>${table(cache.sensors.slice(0,10))}</div>`:''}`);}
 function hives(){const rows=cache.devices;const body=rows.length?rows.map(d=>`<tr><td><b>${esc(d.device_id??d.id??'—')}</b></td><td>${esc(d.gateway_id??d.gateway??'—')}</td><td>${esc(d.status??'Registered')}</td><td>${esc(d.last_seen??d.updated_at??'—')}</td></tr>`).join(''):`<tr><td colspan="4" class="muted">No IoT devices are registered yet. Physical hive records are not currently exposed by the backend.</td></tr>`;shell('Smart Hives',statusLine()+`<div class="card"><div class="section-head"><h2>Registered IoT devices</h2><button class="btn" onclick="render()">Refresh</button></div><div class="table-wrap"><table class="table"><thead><tr><th>Device ID</th><th>Gateway</th><th>Status</th><th>Last update</th></tr></thead><tbody>${body}</tbody></table></div><p class="muted">The current backend schema exposes devices and gateways, not a separate physical-hive collection. Devices are not labelled as hives.</p></div><div class="section card"><h2>Recent sensor records</h2>${table(cache.sensors.slice(0,20))}${cache.sensorErrors.length?`<p class="muted">${cache.sensorErrors.length} device history request(s) failed.</p>`:''}</div>`)}
@@ -464,7 +465,7 @@ function drawSession(){
   if(me){bar.innerHTML=`<b>${esc(me.display_name||'Signed in')} · ${me.role==='admin'?'Admin':'Hive Owner'}</b> <button class="btn">Sign out</button>`;
     bar.querySelector('button').onclick=async()=>{await sb.auth.signOut();location.href='/'};}
   else{bar.innerHTML='<button class="btn">Login / Register</button>';bar.firstChild.onclick=()=>{mode('owner',false);wrap.hidden=false}}
-  document.querySelectorAll('[data-page=accounts],[data-page=gateways]').forEach(b=>b.hidden=me?.role!=='admin');
+  document.querySelectorAll('[data-page=accounts],[data-page=gateways],[data-page=devicekeys]').forEach(b=>b.hidden=me?.role!=='admin');
 }
 async function enter(session,expected){
   hiveAccessToken=session.access_token;
@@ -510,6 +511,18 @@ async function gateways(){
   const {users,gateways:list,save}=await adminData();const owners=users.filter(u=>u.role==='beekeeper');
   shell('Assign Gateways',`<div class="card"><h2>Gateways</h2>${list.map(g=>`<p>${esc(g.id)} · ${esc(g.apiary)} <select data-g="${esc(g.id)}"><option value="">Unassigned</option>${owners.map(o=>`<option value="${esc(o.id)}" ${o.id===g.owner_id?'selected':''}>${esc(o.name||o.id)}</option>`).join('')}</select></p>`).join('')||'<p>No gateways yet.</p>'}</div>`);
   document.querySelectorAll('[data-g]').forEach(x=>x.onchange=()=>save('/api/admin/gateways/'+encodeURIComponent(x.dataset.g),{owner_id:x.value}));
+}
+async function devicekeys(){
+  const {devices}=await api('/api/admin/devices');
+  shell('Device Keys',`<div id="newKey"></div><div class="card"><h2>Devices</h2><table><tr><th>Device</th><th>Gateway</th><th>Key</th><th></th></tr>${devices.map(d=>`<tr><td>${esc(d.id)}</td><td>${esc(d.gateway||'—')}</td><td>${esc(d.key)}</td><td><button data-key="${esc(d.id)}">${d.key==='active'?'Rotate':'Generate'}</button> <button data-revoke="${esc(d.id)}" ${d.key==='revoked'?'disabled':''}>Revoke</button></td></tr>`).join('')}</table></div>`);
+  const act=async(id,action)=>{
+    if(!confirm(`${action==='key'?'Issue a new key for':'Revoke'} ${id}? Its current key stops working immediately.`))return;
+    try{const r=await api(`/api/admin/devices/${encodeURIComponent(id)}/${action}`,{method:'POST'});await devicekeys();
+      if(r.key)$('#newKey').innerHTML=`<div class="notice">New key for <b>${esc(id)}</b> (shown only once):<pre>${esc(r.key)}</pre></div>`;
+    }catch(e){alert('Failed: '+e.message)}
+  };
+  document.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>act(b.dataset.key,'key'));
+  document.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=()=>act(b.dataset.revoke,'revoke'));
 }
 async function initAuth(){
   drawSession();

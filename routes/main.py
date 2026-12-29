@@ -8,7 +8,8 @@ static/js/app.js needs no changes for anything that already worked. The
 only additions are the /api/harvests endpoints, which replace the
 browser-local harvest history.
 """
-from models import db, Device, Gateway, Reading
+from models import db, Device, DeviceKey, Gateway, Reading
+import device_auth
 import real_anomaly
 
 
@@ -257,17 +258,14 @@ def api_qr(token):
 
 @main_bp.post("/api/sensor-data")
 def api_sensor_data():
-    expected_key = os.environ.get("DEVICE_INGEST_KEY")
-    if not expected_key and os.environ.get("FLASK_ENV", "production") != "development":
-        logger.error("DEVICE_INGEST_KEY is required outside development")
-        return jsonify({"error": "device_ingest_not_configured"}), 503
-    if expected_key and request.headers.get("X-Device-Key") != expected_key:
-        return jsonify({"error": "unauthorized"}), 401
-
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict) or not isinstance(payload.get("device_id"), str) or not payload["device_id"].strip():
         return jsonify({"error": "invalid_json",
                         "detail": "device_id is required"}), 400
+
+    # The key is checked against the device the reading claims to come from.
+    if not device_auth.is_authorized(payload["device_id"], request.headers.get("X-Device-Key", "")):
+        return jsonify({"error": "unauthorized"}), 401
 
     try:
         values = {
@@ -511,6 +509,30 @@ def api_admin_set_active(user_id):
     profile.is_active = active
     db.session.commit()
     return jsonify({"ok": True})
+
+
+@main_bp.get("/api/admin/devices")
+@require_roles("admin")
+def api_admin_devices():
+    keys = {k.device_id: k.key_hash for k in DeviceKey.query.all()}
+    return jsonify({"devices": [
+        {"id": d.id, "gateway": d.gateway,
+         "key": "shared" if d.id not in keys else "active" if keys[d.id] else "revoked"}
+        for d in Device.query.order_by(Device.id).all()]})
+
+
+@main_bp.post("/api/admin/devices/<device_id>/<action>")
+@require_roles("admin")
+def api_admin_device_key(device_id, action):
+    if action not in ("key", "revoke") or db.session.get(Device, device_id) is None:
+        return jsonify({"error": "not_found"}), 404
+    logger.info("Device %s: %s by admin %s", device_id, action, g.operator["id"])
+    if action == "revoke":
+        device_auth.revoke_key(device_id)
+        return jsonify({"key_status": "revoked"})
+    response = jsonify({"key": device_auth.issue_key(device_id)})   # shown once
+    response.headers["Cache-Control"] = "no-store"
+    return response, 201
 
 
 @main_bp.post("/api/admin/gateways/<gateway_id>")
