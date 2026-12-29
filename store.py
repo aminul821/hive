@@ -69,13 +69,32 @@ def public_database(owner_id: str | None = None, is_admin: bool = False) -> dict
         "batches": [b.to_dict() for b in batches],
         "bottles": [b.to_dict() for b in bottles],
         "gateways": [g.to_dict() for g in gateways],
-        "devices": [d.to_dict() for d in devices],
+        "devices": [d.to_dict() if is_admin else
+                    {**d.to_dict(include_readings=False), "readings": recent_readings(d.id, since=owner_since(d.id))}
+                    for d in devices],
     }
 
 
 # --------------------------------------------------------------------------
 # Lookups
 # --------------------------------------------------------------------------
+
+def owner_since(device_id: str):
+    """Earliest reading time the device's current owner may see (None = all)."""
+    return (db.session.query(Gateway.owner_since)
+            .join(Device, Device.gateway == Gateway.id)
+            .filter(Device.id == device_id).scalar())
+
+
+def hive_owned_by_other(hive, owner_id) -> bool:
+    """True if a registered device places this hive on someone else's gateway."""
+    if not hive:
+        return False
+    owners = {str(o) for (o,) in db.session.query(Gateway.owner_id)
+              .join(Device, Device.gateway == Gateway.id)
+              .filter(Device.hive == str(hive), Gateway.owner_id.isnot(None))}
+    return bool(owners) and str(owner_id) not in owners
+
 
 def find_bottle(token: str) -> Bottle | None:
     if not token:
@@ -197,14 +216,16 @@ def add_reading(device: Device, temperature: float, humidity: float,
     return reading.to_dict()
 
 
-def recent_readings(device_id: str, limit: int = 50) -> list[dict]:
+def recent_readings(device_id: str, limit: int = 50, since=None) -> list[dict]:
     """
     The old store capped at 50 by slicing the list before writing, which
     threw history away permanently. Here everything is kept and the cap
     applies only to what we return.
     """
-    rows = (Reading.query.filter_by(device_id=device_id)
-            .order_by(Reading.created_at.desc()).limit(limit).all())
+    query = Reading.query.filter_by(device_id=device_id)
+    if since:
+        query = query.filter(Reading.created_at >= since)
+    rows = (query.order_by(Reading.created_at.desc()).limit(limit).all())
     return [r.to_dict() for r in reversed(rows)]
 
 
@@ -265,6 +286,11 @@ def hive_mismatch_counts(owner_id: str | None = None, is_admin: bool = False) ->
 # Stats
 # --------------------------------------------------------------------------
 
+def _readings_since(device_id, since) -> int:
+    query = Reading.query.filter_by(device_id=device_id)
+    return (query.filter(Reading.created_at >= since) if since else query).count()
+
+
 def stats(owner_id: str | None = None, is_admin: bool = False) -> dict:
     batch_q = Batch.query if is_admin else Batch.query.filter_by(owner_id=owner_id)
     gateway_q = Gateway.query if is_admin else Gateway.query.filter_by(owner_id=owner_id)
@@ -280,9 +306,10 @@ def stats(owner_id: str | None = None, is_admin: bool = False) -> dict:
         "bottles": bottle_q.count(),
         "devices": device_q.count(),
         "gateways": gateway_q.count(),
-        "readings": Reading.query.filter(Reading.device_id.in_([d.id for d in device_q.all()])).count() if gateway_ids else 0,
+        "readings": sum(
+            _readings_since(d.id, None if is_admin else owner_since(d.id)) for d in device_q.all()),
         "harvests": total_harvests,
         "harvest_mismatches": mismatches,
         "total_scans": db.session.query(
-            db.func.coalesce(db.func.sum(Bottle.scans), 0)).scalar(),
+            db.func.coalesce(db.func.sum(Bottle.scans), 0)).filter(Bottle.batch.in_(batch_ids)).scalar(),
     }

@@ -483,3 +483,12 @@ The temporary database keeps tests away from Supabase:
 (export DATABASE_URL=sqlite:////tmp/hive-test.db HIVETRUST_SECRET_KEY=test FLASK_ENV=development
  python -m unittest discover -s tests && python smoke_test.py)
 ```
+
+## Rate limiting and account isolation
+- Bottle verification limits (5 per bottle per 10 minutes, 60 per minute overall) are stored in the database, so they survive restarts and apply across workers. They use fixed windows.
+- Owners see only their own batches, bottles, harvests and gateways. Batch details require login.
+- A hive registered to another owner's gateway cannot be used in a batch, bottle or harvest.
+- When a gateway is reassigned, the new owner sees only readings from that moment. The old owner loses access to the device; admins keep the full history. Batches and harvests stay with whoever created them.
+- Gateways can be assigned only to active hive owners.
+- Apply `migrations/004_rate_limits_and_owner_since.sql` before running this version.
+- Cross-account checks: `tests/test_cross_account.py`.

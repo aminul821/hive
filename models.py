@@ -156,6 +156,7 @@ class Gateway(db.Model):
     signal = Column(String(20))
     last_seen = Column("lastSeen", String(40))
     hives = Column(Integer, default=0)
+    owner_since = Column(DateTime)         # set on (re)assignment
     owner_id = Column(Uuid(as_uuid=False), ForeignKey("user_profiles.user_id"), nullable=True, index=True)
 
     def to_dict(self) -> dict:
@@ -170,6 +171,14 @@ class Gateway(db.Model):
             "lastSeen": self.last_seen,
             "hives": self.hives,
         }
+
+
+class RateLimit(db.Model):
+    __tablename__ = "rate_limits"
+
+    bucket = Column(String(160), primary_key=True)
+    hits = Column(Integer, nullable=False)
+    expires_at = Column(Float, nullable=False)
 
 
 class DeviceKey(db.Model):
