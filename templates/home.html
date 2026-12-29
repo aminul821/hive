@@ -438,7 +438,7 @@ async function lookup(){
     const r=await api('/api/verify',{method:'POST',body:JSON.stringify({token,code})});
     if(r.result==='FAILED_CODE'){out.innerHTML='<div class="dangerbox">Wrong code. Check the code inside the cap and try again.</div>';return}
     const x=r.bottle,batch=r.batch||{},good=r.result==='AUTHENTIC';
-    const rows=[['Product',x.product],['Origin',x.origin],['Batch',x.batch],['Harvest date',x.harvestDate],['Hive',x.hive],['Moisture %',x.moisture],['Batch quantity (kg)',batch.qty],['Apiary location',batch.location],['Quality note',batch.quality],['Times verified',x.scans],['Blockchain transaction',r.blockchain?.tx_hash]];
+    const rows=[['Product',x.product],['Origin',x.origin],['Batch',x.batch],['Harvest date',x.harvestDate],['Hive',x.hive],['Moisture %',x.moisture],['Batch quantity (kg)',batch.qty],['Apiary location',batch.location],['Quality note',batch.quality],['Correct code checks',(x.verificationEvents||[]).filter(e=>e.result!=='FAILED_CODE').length],['Wrong code attempts',(x.verificationEvents||[]).filter(e=>e.result==='FAILED_CODE').length],['Blockchain transaction',r.blockchain?.tx_hash]];
     out.innerHTML=`<div class="${good?'success':'notice'}"><h2>${good?'✓ Code matches our record':'⚠ Code matches, but this bottle has been checked many times'}</h2>${rows.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>`<p><b>${k}:</b> ${esc(v)}</p>`).join('')}<p>This confirms the registered record. It is not a lab test of purity.</p></div>`;
   }catch(e){out.innerHTML=`<div class="dangerbox">${e.message==='too_many_attempts'?'Too many attempts. Try again in 10 minutes.':e.message==='unknown_token'?'This bottle is not registered with HiveTrust.':'Could not verify right now. Please try again.'}</div>`}
 }
@@ -515,7 +515,10 @@ async function gateways(){
 }
 async function devicekeys(){
   const {devices}=await api('/api/admin/devices');
-  shell('Device Keys',`<div id="newKey"></div><div class="card"><h2>Devices</h2><table><tr><th>Device</th><th>Gateway</th><th>Key</th><th></th></tr>${devices.map(d=>`<tr><td>${esc(d.id)}</td><td>${esc(d.gateway||'—')}</td><td>${esc(d.key)}</td><td><button data-key="${esc(d.id)}">${d.key==='active'?'Rotate':'Generate'}</button> <button data-revoke="${esc(d.id)}" ${d.key==='revoked'?'disabled':''}>Revoke</button></td></tr>`).join('')}</table></div>`);
+  shell('Device Keys',`<div id="newKey"></div><form id="addDevice" class="card"><h2>Add device</h2>${[['device_id','Device ID, e.g. HT-001'],['hive','Hive ID'],['gateway_id','Gateway ID, e.g. GW-01'],['apiary','Apiary name (new gateway only)']].map(([n,l])=>`<p><input class="input" name="${n}" placeholder="${l}" aria-label="${l}" ${n==='apiary'?'':'required'}></p>`).join('')}<button class="btn">Add device</button> <span role="status"></span></form><div class="card"><h2>Devices</h2><table><tr><th>Device</th><th>Gateway</th><th>Key</th><th></th></tr>${devices.map(d=>`<tr><td>${esc(d.id)}</td><td>${esc(d.gateway||'—')}</td><td>${esc(d.key)}</td><td><button data-key="${esc(d.id)}">${d.key==='active'?'Rotate':'Generate'}</button> <button data-revoke="${esc(d.id)}" ${d.key==='revoked'?'disabled':''}>Revoke</button></td></tr>`).join('')}</table></div>`);
+  $('#addDevice').onsubmit=async e=>{e.preventDefault();const f=e.target;
+    try{await api('/api/admin/devices',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(f)))});await devicekeys()}
+    catch(err){f.querySelector('[role=status]').textContent='Not added: '+err.message}};
   const act=async(id,action)=>{
     if(!confirm(`${action==='key'?'Issue a new key for':'Revoke'} ${id}? Its current key stops working immediately.`))return;
     try{const r=await api(`/api/admin/devices/${encodeURIComponent(id)}/${action}`,{method:'POST'});await devicekeys();

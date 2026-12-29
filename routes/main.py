@@ -19,6 +19,7 @@ import io
 import logging
 import math
 import os
+import re
 from uuid import uuid4
 
 from flask import Blueprint, jsonify, request, send_file, g
@@ -575,6 +576,29 @@ def api_admin_devices():
         {"id": d.id, "gateway": d.gateway,
          "key": "shared" if d.id not in keys else "active" if keys[d.id] else "revoked"}
         for d in Device.query.order_by(Device.id).all()]})
+
+
+@main_bp.post("/api/admin/devices")
+@require_roles("admin")
+def api_admin_add_device():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "invalid_json"}), 400
+    device_id, gateway_id, hive = (str(data.get(k) or "").strip()
+                                   for k in ("device_id", "gateway_id", "hive"))
+    limits = ((device_id, 30), (gateway_id, 30), (hive, 20))
+    if not all(re.fullmatch(r"[A-Za-z0-9_-]+", v) and len(v) <= n for v, n in limits):
+        return jsonify({"error": "letters_digits_dash_only"}), 400
+    if db.session.get(Device, device_id) is not None:
+        return jsonify({"error": "device_already_exists"}), 409
+    if db.session.get(Gateway, gateway_id) is None:
+        apiary = str(data.get("apiary") or "").strip()[:120]
+        db.session.add(Gateway(id=gateway_id, apiary=apiary, status="ONLINE"))
+        db.session.flush()
+    db.session.add(Device(id=device_id, hive=hive, gateway=gateway_id, status="OFFLINE"))
+    db.session.commit()
+    logger.info("Device %s added by admin %s", device_id, g.operator["id"])
+    return jsonify({"id": device_id, "gateway": gateway_id}), 201
 
 
 @main_bp.post("/api/admin/devices/<device_id>/<action>")
