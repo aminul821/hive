@@ -136,7 +136,6 @@ def create_batch(payload: dict, owner_id: str | None = None) -> Batch:
 def create_bottle(payload: dict) -> Bottle:
     bottle = Bottle(
         token="HTV-" + uuid4().hex[:9].upper(),
-        code=f"{uuid4().hex[:4].upper()}-{uuid4().hex[:4].upper()}",
         batch=payload.get("batch"),
         harvest=payload.get("harvest") or payload.get("batch"),
         hive=payload.get("hive", ""),
@@ -147,6 +146,7 @@ def create_bottle(payload: dict) -> Bottle:
         status=payload.get("status", "ACTIVE"),
         scans=0,
     )
+    bottle.set_code(f"{uuid4().hex[:4].upper()}-{uuid4().hex[:4].upper()}")
     db.session.add(bottle)
     db.session.commit()
     return bottle

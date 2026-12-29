@@ -8,7 +8,7 @@ static/js/app.js needs no changes for anything that already worked. The
 only additions are the /api/harvests endpoints, which replace the
 browser-local harvest history.
 """
-from models import db, Device, DeviceKey, Gateway, Reading
+from models import db, Device, DeviceKey, Gateway, Inspection, Reading
 import device_auth
 import real_anomaly
 
@@ -260,6 +260,44 @@ def api_qr(token):
 
 
 # --------------------------------------------------------------------------
+# inspections: what was really seen in the hive, kept as future training data
+# --------------------------------------------------------------------------
+
+@main_bp.post("/api/inspections")
+@require_roles("admin", "beekeeper")
+def api_create_inspection():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "invalid_json"}), 400
+    hive = str(data.get("hive") or "").strip()
+    health = str(data.get("health") or "").strip().lower()
+    if not hive or len(hive) > 20 or health not in ("healthy", "weak", "sick"):
+        return jsonify({"error": "hive_and_health_required"}), 400
+    try:
+        frames, harvest = (None if data.get(k) in (None, "") else float(data[k])
+                           for k in ("bee_frames", "harvest_kg"))
+        if any(v is not None and not 0 <= v <= 1000 for v in (frames, harvest)):
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"error": "invalid_numbers"}), 400
+    row = Inspection(hive=hive, owner_id=g.operator["id"], health=health,
+                     bee_frames=frames, harvest_kg=harvest,
+                     notes=str(data.get("notes") or "")[:500])
+    db.session.add(row)
+    db.session.commit()
+    return jsonify({"status": "Inspection saved", **row.to_dict()}), 201
+
+
+@main_bp.get("/api/inspections")
+@require_roles("admin", "beekeeper", "viewer")
+def api_list_inspections():
+    query = Inspection.query
+    if g.operator["role"] != "admin":
+        query = query.filter_by(owner_id=g.operator["id"])
+    return jsonify([row.to_dict() for row in query.order_by(Inspection.id)])
+
+
+# --------------------------------------------------------------------------
 # sensors
 # --------------------------------------------------------------------------
 
@@ -279,13 +317,14 @@ def api_sensor_data():
             "temperature": float(payload["temperature"]),
             "humidity": float(payload["humidity"]),
             "weight": float(payload["weight"]),
-            "activity": float(payload["activity"]),
+            # Optional: a node without an activity sensor leaves it out.
+            "activity": None if payload.get("activity") is None else float(payload["activity"]),
         }
-        if not all(math.isfinite(value) for value in values.values()):
+        if not all(math.isfinite(value) for value in values.values() if value is not None):
             raise ValueError("values must be finite")
         if not 0 <= values["humidity"] <= 100:
             raise ValueError("humidity must be between 0 and 100")
-        if values["weight"] < 0 or values["activity"] < 0:
+        if values["weight"] < 0 or (values["activity"] or 0) < 0:
             raise ValueError("weight and activity must be non-negative")
         temperature, humidity = values["temperature"], values["humidity"]
         weight, activity = values["weight"], values["activity"]
@@ -297,10 +336,11 @@ def api_sensor_data():
         return jsonify({"error": "unknown_device"}), 404
 
     prediction = None
-    try:
-        prediction = ml_predictor.predict(temperature, humidity, weight, activity)
-    except RuntimeError:
-        pass          # model not trained yet; ingestion still succeeds
+    if activity is not None:  # the risk model cannot run without it
+        try:
+            prediction = ml_predictor.predict(temperature, humidity, weight, activity)
+        except RuntimeError:
+            pass      # model not trained yet; ingestion still succeeds
 
     try:
         reading = store.add_reading(
@@ -418,7 +458,7 @@ def api_verify():
 
     session_id = "S-" + uuid4().hex[:8].upper()
 
-    if code != (bottle.code or "").upper():
+    if not bottle.code_matches(code):
         result, note = "FAILED_CODE", "Incorrect hidden code"
     else:
         recent = bottle.events[-5:]
@@ -428,7 +468,7 @@ def api_verify():
             or (bottle.scans or 0) >= 4
         )
         result = "POSSIBLE_CLONE" if suspicious else "AUTHENTIC"
-        note = ("Repeated credential use flagged" if suspicious
+        note = ("Code used repeatedly; possible copy, needs a check" if suspicious
                 else "Valid physical credential")
 
     # Anchor to Sepolia first so the tx hash is stored with the event

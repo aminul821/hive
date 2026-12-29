@@ -1,8 +1,8 @@
 """Per-device ingest keys.
 
 A device with its own key (or a revoked one) never accepts the shared
-DEVICE_INGEST_KEY. Devices not yet migrated still do; unset the variable
-once every device has its own key.
+DEVICE_INGEST_KEY. In production the shared key is ignored unless
+ALLOW_SHARED_DEVICE_KEY=true, for use while migrating old devices.
 """
 import hashlib
 import hmac
@@ -26,10 +26,12 @@ def is_authorized(device_id: str, supplied: str) -> bool:
     row = db.session.get(DeviceKey, device_id)
     if row is not None:
         return bool(row.key_hash) and _same(_hash(supplied), row.key_hash)
+    development = os.environ.get("FLASK_ENV", "production") == "development"
     shared = os.environ.get("DEVICE_INGEST_KEY")
-    if shared:
+    # In production the shared key works only if explicitly switched back on.
+    if shared and (development or os.environ.get("ALLOW_SHARED_DEVICE_KEY") == "true"):
         return _same(supplied, shared)
-    return os.environ.get("FLASK_ENV", "production") == "development"
+    return development and not shared
 
 
 def _save(device_id: str, key_hash):

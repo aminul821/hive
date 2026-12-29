@@ -389,7 +389,8 @@ function printLabel(b){
 const FORMS=[
  ['batches','New batch','Create batch',[['id','Batch ID (optional)'],['hive','Hive ID'],['location','Location'],['qty','Quantity (kg)','number']]],
  ['bottles','New bottle','Create bottle',[['batch','Batch ID'],['hive','Hive ID'],['product','Product name'],['origin','Origin'],['moisture','Moisture %','number']]],
- ['harvests','New harvest','Check and save harvest',[['hive','Hive ID'],['before','Hive weight before (kg)','number'],['after','Hive weight after (kg)','number'],['extracted','Extracted (kg)','number'],['recorded','Recorded (kg)','number'],['moisture','Moisture %','number']]]
+ ['harvests','New harvest','Check and save harvest',[['hive','Hive ID'],['before','Hive weight before (kg)','number'],['after','Hive weight after (kg)','number'],['extracted','Extracted (kg)','number'],['recorded','Recorded (kg)','number'],['moisture','Moisture %','number']]],
+ ['inspections','Hive inspection','Save inspection',[['hive','Hive ID'],['health','Health: healthy, weak or sick'],['bee_frames','Bee frames (optional)','number'],['harvest_kg','Harvest kg (optional)','number'],['notes','Notes (optional)']]]
 ];
 function addForms(){
   const box=document.createElement('div');box.className='section grid';
