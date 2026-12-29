@@ -1,74 +1,97 @@
 """
 simulate_sensors.py
---------------------
-Simulates real hive IoT sensors sending periodic readings to the Flask backend,
-so judges can see the full ingestion -> storage -> AI-prediction pipeline
-working live, without needing physical hardware.
+-------------------
+Sends FAKE hive readings to the ingest endpoint, for demos without hardware.
+The readings are saved in whatever database the server uses.
+
+Devices with their own key: create sim_devices.json (never commit it):
+    {"DEVICE_ID": "key from Admin > Device Keys"}
+
+Devices still on the shared key: set DEVICE_INGEST_KEY (or keep it in .env).
 
 Usage:
-    python simulate_sensors.py                     # sends one round of readings for every device
-    python simulate_sensors.py --loop               # keeps sending every 15 seconds (demo speed)
-    python simulate_sensors.py --url http://127.0.0.1:5000   # point at a different server
+    python simulate_sensors.py                      # one reading per device in the file
+    python simulate_sensors.py --device HIVE-001    # choose devices (repeatable)
+    python simulate_sensors.py --loop               # every 15 seconds
 """
-
 import argparse
 import json
+import os
 import random
+import sys
 import time
-import urllib.request
 import urllib.error
+import urllib.parse
+import urllib.request
+
+from dotenv import load_dotenv
 
 
-def get_devices(base_url):
-    with urllib.request.urlopen(f"{base_url}/api/database") as resp:
-        db = json.loads(resp.read().decode())
-    return [d["id"] for d in db.get("devices", [])]
+def load_keys(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        sys.exit(f"{path} is not valid JSON.")
 
 
-def send_reading(base_url, device_id):
+def send_reading(base_url, device_id, key):
     payload = {
         "device_id": device_id,
-        "temperature": round(random.uniform(28, 38), 1),
-        "humidity": round(random.uniform(40, 80), 1),
-        "weight": round(random.uniform(25, 55), 1),
+        "temperature": round(random.uniform(34, 37), 1),
+        "humidity": round(random.uniform(55, 75), 1),
+        "weight": round(random.uniform(39, 41), 1),
         "activity": round(random.uniform(40, 95), 1),
         "battery": round(random.uniform(60, 100), 1),
     }
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
+    request = urllib.request.Request(
         f"{base_url}/api/sensor-data",
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="POST",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", "X-Device-Key": key},
     )
     try:
-        with urllib.request.urlopen(req) as resp:
-            result = json.loads(resp.read().decode())
-            pred = result.get("prediction") or {}
-            print(f"[{device_id}] sent reading -> risk={pred.get('risk')} "
-                  f"confidence={pred.get('confidence')}% yield={pred.get('predicted_yield_kg')}kg")
+        with urllib.request.urlopen(request, timeout=30) as response:
+            prediction = json.load(response).get("prediction") or {}
+        print(f"[{device_id}] stored (risk={prediction.get('risk', 'n/a')})")
+        return True
     except urllib.error.HTTPError as e:
-        print(f"[{device_id}] FAILED: {e.code} {e.read().decode()}")
+        hint = {401: "wrong, missing or revoked key", 404: "unknown device ID"}.get(e.code, "")
+        print(f"[{device_id}] FAILED: {e.code} {hint}")
+    except urllib.error.URLError as e:
+        print(f"[{device_id}] FAILED: cannot reach server ({e.reason}). Is app.py running?")
+    return False
 
 
 def main():
+    load_dotenv()
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:5000")
+    parser.add_argument("--device", action="append", help="device ID (repeatable)")
+    parser.add_argument("--keys", default="sim_devices.json")
     parser.add_argument("--loop", action="store_true", help="keep sending every 15 seconds")
     args = parser.parse_args()
 
-    devices = get_devices(args.url)
+    url = urllib.parse.urlparse(args.url)
+    if url.scheme != "https" and url.hostname not in ("127.0.0.1", "localhost"):
+        sys.exit("Refusing to send keys over plain HTTP to a remote server. Use https://")
+
+    keys = load_keys(args.keys)
+    shared = os.environ.get("DEVICE_INGEST_KEY", "")
+    devices = args.device or list(keys)
     if not devices:
-        print("No devices found in the database yet. Provision a hive device from the IoT Gateway page first.")
-        return
+        sys.exit("No devices. Use --device ID, or create sim_devices.json.")
 
     while True:
-        for device_id in devices:
-            send_reading(args.url, device_id)
+        results = [send_reading(args.url.rstrip("/"), d, keys.get(d) or shared) for d in devices]
         if not args.loop:
-            break
+            sys.exit(0 if all(results) else 1)
         time.sleep(15)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

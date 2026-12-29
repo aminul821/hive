@@ -13,3 +13,4 @@ realdata/
 data/real_hive/
 models/colony_strength.joblib
 models/hive_real_anomaly_model.joblib
+sim_devices.json
