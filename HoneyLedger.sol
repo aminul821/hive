@@ -37,9 +37,9 @@ pragma solidity ^0.8.20;
  * Blockchain makes records immutable, not honest.
  *
  * ---
- * Reconstructed from the deployed contract's ABI. The original source was
- * not kept, so this is functionally equivalent rather than byte-identical
- * — see contracts/README.md before attempting Etherscan verification.
+ * ACCESS CONTROL: only approved writer wallets can anchor records. The
+ * owner manages writers. This source differs from the earlier demo
+ * deployment, so it must be deployed again (and can then be verified).
  */
 contract HoneyLedger {
 
@@ -62,18 +62,54 @@ contract HoneyLedger {
         address addedBy
     );
 
+    address public owner;
+    address public pendingOwner;
+    mapping(address => bool) public isWriter;
+
+    event WriterSet(address indexed writer, bool allowed);
+    event OwnershipTransferStarted(address indexed from, address indexed to);
+    event OwnershipTransferred(address indexed from, address indexed to);
+
+    modifier onlyOwner() {
+        require(msg.sender == owner, "HoneyLedger: not owner");
+        _;
+    }
+
+    constructor() {
+        owner = msg.sender;
+        isWriter[msg.sender] = true;
+        emit OwnershipTransferred(address(0), msg.sender);
+        emit WriterSet(msg.sender, true);
+    }
+
+    /// @notice Allow or block a wallet that submits records.
+    function setWriter(address writer, bool allowed) external onlyOwner {
+        require(writer != address(0), "HoneyLedger: zero address");
+        isWriter[writer] = allowed;
+        emit WriterSet(writer, allowed);
+    }
+
+    /// @notice Two steps, so a mistyped address cannot take the contract.
+    function transferOwnership(address newOwner) external onlyOwner {
+        pendingOwner = newOwner;
+        emit OwnershipTransferStarted(owner, newOwner);
+    }
+
+    /// @dev Writer rights are separate: update them with setWriter.
+    function acceptOwnership() external {
+        require(msg.sender == pendingOwner, "HoneyLedger: not pending owner");
+        emit OwnershipTransferred(owner, msg.sender);
+        owner = msg.sender;
+        pendingOwner = address(0);
+    }
+
     /**
      * @notice Anchor one event.
      * @param _recordType Category of event being recorded.
      * @param _dataHash   Hash of the off-chain record.
-     *
-     * Intentionally unrestricted: on a testnet demo, gating writes to a
-     * single owner would stop a judge from anchoring their own record and
-     * seeing it appear. A production deployment should add access
-     * control, so that only registered processors can anchor — otherwise
-     * anyone can pad the ledger with meaningless entries.
      */
     function addRecord(string memory _recordType, string memory _dataHash) public {
+        require(isWriter[msg.sender], "HoneyLedger: not an approved writer");
         records.push(Record({
             recordType: _recordType,
             dataHash: _dataHash,
